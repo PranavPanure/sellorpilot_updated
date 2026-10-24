@@ -1,0 +1,85 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sellerpilot_staging}
+      POSTGRES_USER: ${POSTGRES_USER:-sellerpilot_staging_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for staging}
+    volumes:
+      - sellerpilot-postgres-staging:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - staging-net
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--databases", "16"]
+    volumes:
+      - sellerpilot-redis-staging:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - staging-net
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env.staging
+    environment:
+      APP_ENV: staging
+      USE_MOCKS: "false"
+      RUN_BACKGROUND_WORKERS: "false"
+      RUN_MIGRATIONS: "true"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sellerpilot_staging_user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-sellerpilot_staging}
+      REDIS_URL: redis://redis:6379/1
+      RATE_LIMIT_STORAGE_URI: redis://redis:6379/1
+      HOST: 0.0.0.0
+      PORT: 8000
+    ports:
+      - "${PORT:-8001}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - staging-net
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "api.worker"]
+    healthcheck:
+      disable: true
+    env_file: .env.staging
+    environment:
+      APP_ENV: staging
+      USE_MOCKS: "false"
+      RUN_BACKGROUND_WORKERS: "false"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sellerpilot_staging_user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-sellerpilot_staging}
+      REDIS_URL: redis://redis:6379/1
+      RATE_LIMIT_STORAGE_URI: redis://redis:6379/1
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - staging-net
+
+volumes:
+  sellerpilot-postgres-staging:
+  sellerpilot-redis-staging:
+
+networks:
+  staging-net:
+    driver: bridge

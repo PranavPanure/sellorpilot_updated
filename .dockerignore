@@ -1,0 +1,43 @@
+# Environment variables and secrets
+.env*
+*.env
+
+# Git metadata
+.git
+.gitignore
+
+# Virtual environments
+.venv*
+venv/
+env/
+ENV/
+
+# Python bytecode and caches
+__pycache__/
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.mypy_cache/
+.mypy_cache
+.ruff_cache/
+.ruff_cache
+
+# Databases and data stores
+*.db
+*.sqlite*
+
+# Logs
+*.log
+server.*.log
+
+# Test suites and coverage
+tests
+.pytest_cache/
+.pytest_cache
+.coverage
+htmlcov/
+
+# Local product imagery
+web/images/*
+!web/images/.gitkeep

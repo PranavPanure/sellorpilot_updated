@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Privacy Policy | SellerPilot AI</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .legal-container { max-width: 900px; margin: 0 auto; line-height: 1.8; color: var(--ink-2); font-size: 13px; }
+    .legal-container h1 { font: 700 clamp(34px, 4.5vw, 48px)/1.1 var(--display); letter-spacing: -0.05em; margin: 24px 0 16px; color: var(--ink); }
+    .legal-container h2 { font: 600 22px/1.25 var(--display); letter-spacing: -0.03em; margin: 40px 0 14px; color: var(--ink); border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+    .legal-container h3 { font: 600 16px/1.3 var(--display); margin: 24px 0 8px; color: var(--ink); }
+    .legal-badge { display: inline-block; padding: 4px 10px; background: #eaf3d4; color: #435c22; font: 8px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; border-radius: 2px; }
+    .data-table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 12px; }
+    .data-table th, .data-table td { border: 1px solid var(--line); padding: 12px 14px; text-align: left; vertical-align: top; }
+    .data-table th { background: #eceee5; font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink); }
+    .data-table tr:nth-child(even) { background: #fafaf7; }
+    .callout-box { background: #f0f2ea; border-left: 3px solid #7d9637; padding: 16px 20px; margin: 24px 0; }
+    .callout-box b { color: var(--ink); font-size: 13px; }
+    .grievance-card { background: #fff; border: 1px solid var(--line); padding: 22px; margin: 24px 0; border-radius: var(--radius); }
+    .grievance-card b { display: block; font: 600 15px var(--display); margin-bottom: 8px; color: var(--ink); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">
+      <span class="brand-symbol">S</span>
+      <span>sellerpilot<span class="brand-ai">.ai</span></span>
+    </a>
+    <nav class="main-nav">
+      <a href="/">Overview</a>
+      <a href="/terms.html">Terms of Service</a>
+      <a href="/privacy.html" style="color:var(--ink);font-weight:700">Privacy Policy</a>
+    </nav>
+    <div class="header-actions">
+      <a class="button button-dark button-small" href="/#workspace-connect">Store Login <span>↗</span></a>
+    </div>
+  </header>
+
+  <main class="page-section">
+    <div class="legal-container">
+      <div class="section-kicker">
+        <span>STATUTORY COMPLIANCE</span>
+        <i></i>
+        <span>DPDP ACT 2023 (INDIA)</span>
+      </div>
+      <h1>Privacy Policy & Personal Data Notice</h1>
+      <p><em>Last updated: October 2026 · Compliant with the Digital Personal Data Protection Act, 2023 (DPDP Act) and the Information Technology Act, 2000.</em></p>
+
+      <div class="callout-box">
+        <b>Summary for Customers & Merchants:</b> SellerPilot AI operates as a software service provider and Data Processor / Fiduciary assisting Direct-to-Consumer (D2C) brands in India and internationally. This privacy policy transparently specifies every piece of personal data processed, lawful purposes of processing, data protection safeguards, and statutory rights of Data Principals.
+      </div>
+
+      <h2>1. Exact Categories of Personal Data Stored & Processed</h2>
+      <p>SellerPilot AI processes only personal data strictly necessary for conversational commerce, order fulfillment, tax invoicing, and customer support. The system stores the following categories:</p>
+
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Data Category</th>
+            <th>Specific Data Elements Processed</th>
+            <th>Encryption & Storage Reality</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Customer Identifiers</strong></td>
+            <td>
+              • Full Customer Name<br>
+              • Phone Number (WhatsApp Sender ID)<br>
+              • Instagram Handle / Page-Scoped ID (PSID)<br>
+              • Telegram Chat ID & Username<br>
+              • Website Session Secret
+            </td>
+            <td>
+              <strong>Encrypted at rest:</strong> Plaintext phone numbers, names, and emails are encrypted using AES-GCM (<code>EncryptedPII</code>). Customer lookup is executed via irreversible tenant-keyed <code>HMAC-SHA256</code> hashes.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Shipping & Delivery PII</strong></td>
+            <td>
+              • Street Address & Apartment/Suite<br>
+              • City, State & Postal/PIN Code<br>
+              • Recipient Contact Phone & Email<br>
+              • Courier Partner (Shiprocket) AWB Code & Tracking URL
+            </td>
+            <td>
+              <strong>Encrypted at rest:</strong> Delivery addresses and contact details are encrypted with tenant-scoped AES-GCM keys. Shared strictly with logistics partners (Shiprocket) for physical delivery.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Conversations & Support Transcripts</strong></td>
+            <td>
+              • Customer messages & inquiries<br>
+              • Automated agent & seller replies<br>
+              • Intent classification & confidence scores<br>
+              • Escalation notes & internal staff notes<br>
+              • Message delivery timestamps & status
+            </td>
+            <td>
+              <strong>Encrypted message content:</strong> Message text is encrypted at rest. Transcripts are retained per tenant-configured retention policies (default: 90 days) and permanently purged.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Orders & Financial Transactions</strong></td>
+            <td>
+              • Order ID (e.g., <code>SP-XXXXXXXX</code>)<br>
+              • Product SKU, variant ID (size/color), unit price<br>
+              • Order status & total amount<br>
+              • Razorpay Order ID & Payment Link ID<br>
+              • Razorpay Payment Reference ID
+            </td>
+            <td>
+              <strong>No card details stored:</strong> Credit card numbers, debit card numbers, CVVs, and banking PINs are <em>NEVER</em> collected, processed, or stored by SellerPilot AI. Payments occur directly on Razorpay's RBI-regulated, PCI-DSS Level 1 compliant gateway.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>DPDP Consent Records</strong></td>
+            <td>
+              • Consent timestamp & version (<code>dpdp-v1.0</code>)<br>
+              • Purposes accepted (fulfillment, support, notifications)<br>
+              • Channel of consent (WhatsApp, Web, Telegram)<br>
+              • IP address & browser User-Agent<br>
+              • Withdrawal records & timestamps
+            </td>
+            <td>
+              <strong>Immutable compliance log:</strong> Records customer opt-in and withdrawal history to prove statutory compliance with Section 6 of the DPDP Act 2023.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Merchant & Admin Credentials</strong></td>
+            <td>
+              • Merchant account email address<br>
+              • Secure password hashes (bcrypt/argon2)<br>
+              • Session token digests (SHA-256)<br>
+              • CSRF authentication tokens<br>
+              • Role-based permissions (owner, admin, staff, viewer)
+            </td>
+            <td>
+              <strong>Zero plaintext passwords:</strong> Passwords are one-way hashed. Session cookies are HTTP-only, SameSite=Strict, and authenticated with cryptographically secure CSRF defenses.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>2. Lawful Grounds and Purposes of Processing</h2>
+      <p>Under Section 4, 5, and 6 of the DPDP Act 2023, data is processed on the following lawful bases:</p>
+      <ul>
+        <li><strong>Explicit Consent (Section 6):</strong> When customers initiate a conversation on WhatsApp, Instagram, Telegram, or our website, consent is requested for processing their inquiry and delivering service responses.</li>
+        <li><strong>Fulfillment of Purchase Contract:</strong> Collecting shipping addresses, contact details, and payment verification to dispatch ordered products and provide tracking links.</li>
+        <li><strong>Statutory Legal Compliance (Section 7):</strong> Preserving order transaction history, invoice records, and tax amounts for mandatory compliance with the Central Goods and Services Tax Act (CGST Act, 2017) and the Income Tax Act, 1961.</li>
+      </ul>
+
+      <h2>3. Third-Party Sub-Processors & Data Transfers</h2>
+      <p>To provide conversational commerce and operations, SellerPilot AI integrates with vetted service providers:</p>
+      <ul>
+        <li><strong>Meta Platforms, Inc. (WhatsApp Cloud API & Instagram Graph API):</strong> Transmission of customer service and approved template messages. Meta processes data under their Enterprise Business Messaging terms.</li>
+        <li><strong>Anthropic, PBC (Claude 3.5 Sonnet / Claude 3 Haiku LLMs):</strong> Generation of conversational responses, catalog inquiries, and Instagram captions. Prompts contain only sanitized product catalog information and customer questions. Anthropic does not train foundation models on API customer data.</li>
+        <li><strong>Razorpay Software Private Limited:</strong> Payment gateway in India licensed by the Reserve Bank of India (RBI). Card and UPI transactions are processed securely on Razorpay infrastructure.</li>
+        <li><strong>Shiprocket / BigFoot Retail Solutions Pvt. Ltd.:</strong> Courier aggregation and shipment generation. Receives name, address, and phone number to fulfill deliveries across India.</li>
+        <li><strong>Shopify Inc. & WooCommerce:</strong> Store catalog, variant stock, and order creation synchronization.</li>
+        <li><strong>Telegram FZ-LLC:</strong> Telegram Bot API for order notifications and merchant interaction.</li>
+        <li><strong>Cloud Infrastructure (AWS S3 / PostgreSQL):</strong> Encrypted database storage and backup snapshots located in certified data centers with strict access controls.</li>
+      </ul>
+
+      <h2>4. Data Principal Rights under DPDP Act 2023</h2>
+      <p>As a Data Principal under India's DPDP Act, you possess clear, enforceable statutory rights:</p>
+      <ul>
+        <li><strong>Right to Access (Section 11):</strong> You may request a complete summary and JSON export of all personal data held about you, including conversation transcripts, order history, and active consents. Authorized sellers can download this via <code>GET /privacy/customers/{customer_id}/export</code>.</li>
+        <li><strong>Right to Correction & Updating (Section 12):</strong> You may request correction of inaccurate or incomplete personal data.</li>
+        <li><strong>Right to Erasure (Section 12):</strong> You may request deletion of your personal data. Upon receiving an erasure request (via <code>DELETE /privacy/customers/{customer_id}</code>), SellerPilot AI permanently deletes all conversation histories and notes, revokes consents, and strips identifying PII from retained orders. Anonymized financial totals are retained solely for mandatory GST tax audits.</li>
+        <li><strong>Right of Grievance Redressal (Section 13):</strong> You may file complaints directly with our designated Grievance Officer and escalate unresolved issues to the Data Protection Board of India.</li>
+        <li><strong>Right to Nominate (Section 14):</strong> You may nominate an individual to exercise your data rights in the event of death or incapacity.</li>
+        <li><strong>Right to Withdraw Consent:</strong> You may withdraw consent at any time by sending "STOP" or "OPT OUT" in chat. Withdrawal takes effect immediately.</li>
+      </ul>
+
+      <h2>5. Security Safeguards & Audit Trails</h2>
+      <p>SellerPilot AI implements enterprise-grade technical and organizational safeguards:</p>
+      <ul>
+        <li><strong>Encryption:</strong> AES-GCM encryption at rest for customer identifiers, addresses, and messages; TLS 1.3 encryption in transit for all network endpoints.</li>
+        <li><strong>Automated PII Redaction:</strong> Structured JSON logs automatically mask phone numbers, credit card sequences, email addresses, and secret bearer tokens.</li>
+        <li><strong>Role-Based Access Control (RBAC):</strong> Access is strictly partitioned between Store Owner, Administrator, Staff, and Viewer roles. Only authorized personnel can export or erase data.</li>
+        <li><strong>Immutable Audit Trail:</strong> Every administrative data export, erasure, retention update, and role change is permanently logged with actor attribution, timestamp, and IP address.</li>
+      </ul>
+
+      <h2>6. Data Retention Schedule</h2>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Data Type</th>
+            <th>Standard Retention Period</th>
+            <th>Post-Retention Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Conversations & Chat Messages</td>
+            <td>90 Days (configurable per tenant)</td>
+            <td>Permanently deleted (cascading delete)</td>
+          </tr>
+          <tr>
+            <td>Order Records & Invoices</td>
+            <td>730 Days (2 Years)</td>
+            <td>Personal PII stripped; anonymized transaction preserved for tax compliance</td>
+          </tr>
+          <tr>
+            <td>Compliance Audit Logs</td>
+            <td>365 Days (1 Year)</td>
+            <td>Permanently purged per statutory policy</td>
+          </tr>
+          <tr>
+            <td>Inactive Customer Profiles</td>
+            <td>180 Days</td>
+            <td>Flagged and anonymized</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>7. Grievance Officer & Contact Information</h2>
+      <p>In accordance with Section 5(2) and Section 13 of the DPDP Act 2023, you may address any inquiries, rights requests, or complaints to our Grievance Redressal Desk:</p>
+
+      <div class="grievance-card">
+        <b>Data Protection & Grievance Redressal Officer</b>
+        <p><strong>Entity:</strong> SellerPilot AI Compliance Operations</p>
+        <p><strong>Email:</strong> <a href="mailto:privacy-grievance@sellerpilot.ai">privacy-grievance@sellerpilot.ai</a></p>
+        <p><strong>Office Address:</strong> SellerPilot AI Privacy Desk, Bengaluru, Karnataka 560001, India</p>
+        <p><strong>Statutory Response Turnaround:</strong> Within 30 days of receiving your request.</p>
+        <p><small>If your grievance is not resolved satisfactorily, you may file a complaint with the Data Protection Board of India.</small></p>
+      </div>
+
+      <p><a href="/terms.html">Review Terms of Service ↗</a> · <a href="/">Back to SellerPilot Home</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="brand brand-footer">
+      <span class="brand-symbol">S</span>
+      <span>sellerpilot<span class="brand-ai">.ai</span></span>
+    </div>
+    <p>Empowering direct-to-consumer merchants with intelligent, DPDP-aligned commerce automation.</p>
+    <nav>
+      <a href="/terms.html">Terms</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/#workspace-connect">Store Login</a>
+    </nav>
+    <div class="footer-copy">
+      © 2026 SellerPilot AI. All rights reserved. Compliant with Digital Personal Data Protection Act, 2023.
+    </div>
+  </footer>
+</body>
+</html>

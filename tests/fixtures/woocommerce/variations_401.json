@@ -1,0 +1,59 @@
+[
+  {
+    "id": 402,
+    "price": "1450",
+    "regular_price": "1450",
+    "sku": "WC-RING-MOON-6",
+    "stock_quantity": 5,
+    "attributes": [
+      {
+        "id": 1,
+        "name": "Size",
+        "option": "6"
+      },
+      {
+        "id": 2,
+        "name": "Color",
+        "option": "Silver Blue"
+      }
+    ]
+  },
+  {
+    "id": 403,
+    "price": "1450",
+    "regular_price": "1450",
+    "sku": "WC-RING-MOON-7",
+    "stock_quantity": 3,
+    "attributes": [
+      {
+        "id": 1,
+        "name": "Size",
+        "option": "7"
+      },
+      {
+        "id": 2,
+        "name": "Color",
+        "option": "Silver Blue"
+      }
+    ]
+  },
+  {
+    "id": 404,
+    "price": "1450",
+    "regular_price": "1450",
+    "sku": "WC-RING-MOON-8",
+    "stock_quantity": 0,
+    "attributes": [
+      {
+        "id": 1,
+        "name": "Size",
+        "option": "8"
+      },
+      {
+        "id": 2,
+        "name": "Color",
+        "option": "Silver Blue"
+      }
+    ]
+  }
+]

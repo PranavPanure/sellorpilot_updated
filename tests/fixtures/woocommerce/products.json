@@ -1,0 +1,48 @@
+[
+  {
+    "id": 401,
+    "name": "Moonstone Wire-Wrapped Ring",
+    "type": "variable",
+    "status": "publish",
+    "description": "<p>Delicate sterling silver wire wrapped around an ethereal rainbow moonstone cabochon.</p>",
+    "price": "1450",
+    "regular_price": "1450",
+    "categories": [
+      {
+        "id": 15,
+        "name": "Rings"
+      }
+    ],
+    "attributes": [
+      {
+        "id": 1,
+        "name": "Size",
+        "options": ["6", "7", "8"]
+      },
+      {
+        "id": 2,
+        "name": "Color",
+        "options": ["Silver Blue"]
+      }
+    ],
+    "variations": [402, 403, 404]
+  },
+  {
+    "id": 405,
+    "name": "Raw Emerald Pendant Necklace",
+    "type": "simple",
+    "status": "publish",
+    "description": "<p>Organic uncut raw emerald electroplated in warm 18k gold on an adjustable chain.</p>",
+    "price": "2200",
+    "regular_price": "2200",
+    "stock_quantity": 4,
+    "categories": [
+      {
+        "id": 16,
+        "name": "Necklaces"
+      }
+    ],
+    "attributes": [],
+    "variations": []
+  }
+]

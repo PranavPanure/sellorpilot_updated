@@ -1,0 +1,45 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environment variables & secrets (NEVER commit secrets)
+.env*
+*.env
+!.env.example
+!.env.staging.example
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Virtual environments
+venv/
+.venv*/
+env/
+ENV/
+
+# Testing & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+server.*.log
+.mypy_cache/
+.ruff_cache/
+
+# Local product imagery is never committed. Keep the directory tracked.
+web/images/*
+!web/images/.gitkeep
+
+# IDE & Editor artifacts
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db

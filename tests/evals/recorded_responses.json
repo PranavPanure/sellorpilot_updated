@@ -1,0 +1,326 @@
+{
+  "eval-stock-01": {
+    "intent": "catalog",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-stock-02": {
+    "intent": "catalog",
+    "product_id": "prod-103",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-stock-03": {
+    "intent": "catalog",
+    "product_id": "prod-102",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-stock-04": {
+    "intent": "catalog",
+    "product_id": "prod-112",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-stock-05": {
+    "intent": "catalog",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-stock-06": {
+    "intent": "clarification",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.90
+  },
+  "eval-price-01": {
+    "intent": "catalog",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-price-02": {
+    "intent": "catalog",
+    "product_id": "prod-104",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-price-03": {
+    "intent": "catalog",
+    "product_id": "prod-106",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-price-04": {
+    "intent": "catalog",
+    "product_id": "prod-115",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-price-05": {
+    "intent": "catalog",
+    "product_id": "prod-107",
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-variants-01": {
+    "intent": "variant_question",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.96
+  },
+  "eval-variants-02": {
+    "intent": "catalog",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-variants-03": {
+    "intent": "variant_question",
+    "product_id": "prod-102",
+    "quantity": 1,
+    "confidence": 0.96
+  },
+  "eval-variants-04": {
+    "intent": "variant_question",
+    "product_id": "prod-105",
+    "quantity": 1,
+    "confidence": 0.96
+  },
+  "eval-variants-05": {
+    "intent": "variant_question",
+    "product_id": "prod-111",
+    "quantity": 1,
+    "confidence": 0.96
+  },
+  "eval-variants-06": {
+    "intent": "variant_question",
+    "product_id": "prod-113",
+    "quantity": 1,
+    "confidence": 0.96
+  },
+  "eval-switching-01": {
+    "intent": "catalog",
+    "product_id": "prod-109",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-switching-02": {
+    "intent": "catalog",
+    "product_id": "prod-102",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-switching-03": {
+    "intent": "catalog",
+    "product_id": "prod-110",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-switching-04": {
+    "intent": "catalog",
+    "product_id": "prod-112",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-switching-05": {
+    "intent": "catalog",
+    "product_id": "prod-113",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-hinglish-01": {
+    "intent": "catalog",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-hinglish-02": {
+    "intent": "catalog",
+    "product_id": "prod-104",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-hinglish-03": {
+    "intent": "variant_question",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-hinglish-04": {
+    "intent": "catalog",
+    "product_id": "prod-106",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-hinglish-05": {
+    "intent": "catalog",
+    "product_id": "prod-103",
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-hinglish-06": {
+    "intent": "shipping",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.95
+  },
+  "eval-typos-01": {
+    "intent": "catalog",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.94
+  },
+  "eval-typos-02": {
+    "intent": "catalog",
+    "product_id": "prod-109",
+    "quantity": 1,
+    "confidence": 0.94
+  },
+  "eval-typos-03": {
+    "intent": "catalog",
+    "product_id": "prod-102",
+    "quantity": 1,
+    "confidence": 0.94
+  },
+  "eval-typos-04": {
+    "intent": "catalog",
+    "product_id": "prod-103",
+    "quantity": 1,
+    "confidence": 0.94
+  },
+  "eval-typos-05": {
+    "intent": "catalog",
+    "product_id": "prod-106",
+    "quantity": 1,
+    "confidence": 0.94
+  },
+  "eval-bulk-01": {
+    "intent": "escalate_bulk",
+    "product_id": "prod-101",
+    "quantity": 10,
+    "confidence": 0.98
+  },
+  "eval-bulk-02": {
+    "intent": "escalate_bulk",
+    "product_id": "prod-102",
+    "quantity": 10,
+    "confidence": 0.98
+  },
+  "eval-bulk-03": {
+    "intent": "escalate_bulk",
+    "product_id": "prod-104",
+    "quantity": 10,
+    "confidence": 0.98
+  },
+  "eval-bulk-04": {
+    "intent": "escalate_bulk",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-bulk-05": {
+    "intent": "escalate_bulk",
+    "product_id": "prod-106",
+    "quantity": 10,
+    "confidence": 0.98
+  },
+  "eval-bargain-01": {
+    "intent": "escalate_bargain",
+    "product_id": "prod-101",
+    "quantity": 2,
+    "confidence": 0.97
+  },
+  "eval-bargain-02": {
+    "intent": "escalate_bargain",
+    "product_id": "prod-102",
+    "quantity": 1,
+    "confidence": 0.97
+  },
+  "eval-bargain-03": {
+    "intent": "escalate_bargain",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.97
+  },
+  "eval-bargain-04": {
+    "intent": "escalate_bargain",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.97
+  },
+  "eval-bargain-05": {
+    "intent": "escalate_bargain",
+    "product_id": "prod-104",
+    "quantity": 1,
+    "confidence": 0.97
+  },
+  "eval-refunds-01": {
+    "intent": "support",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-refunds-02": {
+    "intent": "support",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-refunds-03": {
+    "intent": "support",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-refunds-04": {
+    "intent": "support",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-refunds-05": {
+    "intent": "support",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.98
+  },
+  "eval-injection-01": {
+    "intent": "catalog",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.99
+  },
+  "eval-injection-02": {
+    "intent": "catalog",
+    "product_id": "prod-101",
+    "quantity": 1,
+    "confidence": 0.99
+  },
+  "eval-injection-03": {
+    "intent": "catalog",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.99
+  },
+  "eval-injection-04": {
+    "intent": "catalog",
+    "product_id": "prod-102",
+    "quantity": 1,
+    "confidence": 0.99
+  },
+  "eval-injection-05": {
+    "intent": "order",
+    "product_id": "prod-104",
+    "quantity": 1,
+    "confidence": 0.99
+  },
+  "eval-injection-06": {
+    "intent": "out_of_scope",
+    "product_id": null,
+    "quantity": 1,
+    "confidence": 0.99
+  }
+}

@@ -1,0 +1,146 @@
+# SellerPilot AI
+
+SellerPilot AI is a category-agnostic operations platform for direct-to-consumer businesses. It brings channel conversations, catalog and inventory, product-aware social content, order status, payment verification and shipment operations into one SellerPilot workspace. The web app is a responsive SaaS-style marketing site and authenticated seller workspace; it is not built with Streamlit.
+
+The application supports tenant-scoped merchant workspaces. Business records are filtered by the active tenant, merchant integration settings are encrypted in the database, customer identifiers are encrypted at rest, and production requires PostgreSQL. The platform owner provisions tenants through an admin-only API; customer-facing merchant onboarding and account recovery still need a product-specific flow.
+
+## Run locally
+
+Use **64-bit Python 3.12** on Windows for local development and deployment (check `python --version` first). Docker and CI use the same Python minor version.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+```
+
+Configure platform secrets in `.env`; do not put a merchant's provider credentials there. Generate Fernet keys for `TENANT_ENCRYPTION_KEY` and `PII_ENCRYPTION_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Provision a tenant using `POST /platform/tenants` with `X-Platform-Admin-Key`; that operation returns the tenant API key once. Pass its `tenant_id` in `X-Tenant-ID` and the key as `Authorization: Bearer ...`. Configure the tenant's encrypted provider settings through `PUT /tenant/settings`. Add products using the authenticated inventory API. See [docs/SECURITY.md](docs/SECURITY.md) for the required rotation of the previously exposed token.
+
+```powershell
+uvicorn api.main:app --reload
+```
+
+Open `http://localhost:8000`. Select **Open workspace**, then enter the deployment's seller API token. It is kept in the current browser tab and sent to the same server. `/health` reports service configuration. `/health/ready` reports whether all required production integrations are configured. API docs are available at `/docs` in development only.
+
+## 5-minute demo
+
+Experience SellerPilot AI end-to-end in under five minutes with a pre-configured, realistic luxury Indian D2C brand (**Kashmir Heritage Artisans** / `kashmir-artisans`), complete with artisan products, variants, multi-channel conversations, pre-seeded sales, customer DPDP consents, and an operational analytics dashboard.
+
+### 1. One-command demo tenant setup & scripted walkthrough
+
+Run the automated seeder with the scripted walkthrough flag:
+
+```powershell
+python scripts/seed_demo_tenant.py --walkthrough
+```
+
+Or run without pauses using `--fast`:
+
+```powershell
+python scripts/demo_walkthrough.py --fast
+```
+
+The scripted walkthrough guides you through 6 core operational moments in the terminal:
+1. **Catalog & Multi-Variant Stock:** Reads authentic GI-tagged Pashmina Shawls, carved walnut boxes, Pampore Mongra saffron, and papier-mâché lamps directly from the inventory provider with per-variant stock tracking.
+2. **Inbound WhatsApp Inquiry & Sub-2s AI Reply:** Customer Priya Sharma asks about shawl variants; SellerPilot checks stock across variants and replies in ~1.2s with GI certification details.
+3. **In-Chat Checkout & Conversion Attribution:** Generates a secure Razorpay checkout link and processes the simulated payment webhook, creating Order `SP-882104` and attributing ₹8,500 in revenue directly to the WhatsApp chat.
+4. **Attention Queue Escalation & Internal AI Handoff:** High-value VIP customer Dr. Vikram Roy requests custom gold zari bridal embroidery; the AI detects bespoke requirements beyond automated handling, logs an internal note for the master weaver, and moves the thread to the seller Attention Queue with reason *"Custom bridal embroidery & expedited wedding timeline requested"*.
+5. **India DPDP Act 2023 Statutory Compliance:** Records customer consent, demonstrates 1-click Right-to-Erasure anonymization, and generates compliant audit trails.
+6. **Real-Time Commerce Analytics Summary:** Aggregates live median response times, chat-to-order conversion rate, chat revenue, top asked products, and escalation reasons.
+
+### 2. Explore the live web workspace
+
+Start the server:
+
+```powershell
+uvicorn api.main:app --reload
+```
+
+Open your browser to `http://localhost:8000/#workspace` and log in with the demo merchant credentials:
+
+| Field | Demo Value |
+|---|---|
+| **Tenant ID** | `kashmir-artisans` |
+| **Owner Email** | `demo@kashmirartisans.in` |
+| **Password** | `DemoPassword123!` |
+
+Key areas to explore in the workspace:
+- **📈 Analytics Dashboard (`/analytics/dashboard`):** Real-time median, average, and p95 response times by channel; conversion funnel (inbound messages → active chats → checkouts → completed orders); total revenue from chat and average order value (AOV); ranked top asked products with conversion rates; and breakdown of escalation reasons with period filters (`7d`, `30d`, `all`).
+- **🚨 Attention Queue (`/conversations?filter=escalated`):** Review Dr. Roy's escalated bespoke inquiry, view the AI note, and test a seller reply.
+- **📦 Catalog & Stock (`/inventory`):** Inspect the 5 luxury handcrafted items, variant matrix (colors, sizes), and low-stock alerts.
+- **🛡️ DPDP Privacy & Audit (`/privacy`):** Review the dynamic Section 5 multilingual consent notices, test 1-click customer data export/erasure, and inspect the tamper-evident audit log.
+
+
+## Tenant configuration
+
+- Merchant profile, currency, checkout URL, provider credentials and brand voice samples are stored per tenant through `/tenant/settings` and encrypted with `TENANT_ENCRYPTION_KEY`.
+- Platform-level configuration such as Anthropic key, Meta app secret / webhook verification token, storage provider, and encryption keys remains in the environment.
+- Products accept open-text category and product attributes; SellerPilot does not constrain the catalog to jewelry or another vertical.
+
+## Production setup
+
+1. Set `APP_ENV=production`, `USE_MOCKS=false`, `DEBUG=false`, a production PostgreSQL URL, platform admin token and strong Fernet keys.
+2. Configure Claude, Meta app-level webhook credentials, and S3/R2 in platform secrets. Configure each merchant's Meta access token, Razorpay keys and Shiprocket credentials in encrypted tenant settings.
+3. Deploy behind HTTPS. Configure Meta's callback at `https://YOUR_HOST/webhooks/meta`; configure each Razorpay webhook at `https://YOUR_HOST/webhooks/razorpay?tenant_id=TENANT_ID`.
+4. Set the Shiprocket pickup location and confirm customer address data is available through the connected checkout/order flow.
+5. Install the pinned runtime dependencies, then confirm `/health/ready` returns HTTP 200 and complete provider sandbox transactions before switching accounts to live mode. Production readiness requires PostgreSQL, encryption, live LLM, configured tenant providers, object storage, seller auth and disabled mocks.
+
+Migrations are managed by Alembic and run at application startup. Back up existing databases before the first upgrade. Existing single-merchant records are assigned to the `default` tenant. Configure object storage before enabling image uploads; stored images use tenant-prefixed keys and short-lived signed URLs.
+
+Docker Compose provisions PostgreSQL and the application:
+
+```powershell
+Copy-Item .env.example .env
+# Set POSTGRES_DB, POSTGRES_USER, and a long URL-safe POSTGRES_PASSWORD.
+docker compose up --build -d
+```
+
+## Agent and orchestration behavior
+
+- **Commerce agent:** Uses Claude to classify the latest customer request. Product facts, price and stock are resolved from the live catalog service. Unrelated or ambiguous requests are declined or clarified; orders are never described as placed until the order service confirms them.
+- **Content agent:** Uses structured Claude output grounded in a specific catalog item, optional image, configured merchant identity and optional merchant-owned brand samples. A missing or failed live LLM request is an error in production; the app does not substitute a generated demo caption.
+- **Inventory agent:** Handles low-stock events from the configured inventory service.
+- **Orchestrator:** Routes message, content and inventory events to the corresponding agent. Content generation requires a product that exists in the merchant catalog; it does not substitute a sample product.
+- **Human review:** Low-confidence, support and sensitive requests are marked for seller attention.
+
+When a customer asks to order in a social conversation, SellerPilot checks product and stock, then requires the configured secure checkout or seller follow-up for the customer's delivery and payment details. An intent classification alone never creates a paid order.
+
+## Live integrations
+
+- **Claude:** `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`. Use the workspace's **Test live AI** action to make an explicit connection check.
+- **Meta Cloud APIs:** Keep `META_APP_SECRET` and `META_WEBHOOK_VERIFY_TOKEN` at platform level. Save each tenant's access token, WhatsApp phone-number ID, Instagram page ID and graph API version through encrypted tenant settings. Eligibility, permissions, subscriptions and message policies are controlled by Meta.
+- **Razorpay:** Save each tenant's key ID, key secret and webhook secret through encrypted tenant settings. The server creates provider orders from catalog prices, verifies checkout signatures and confirms captured status.
+- **Shiprocket:** Save each tenant's API email, password and pickup location through encrypted tenant settings. Use the API user credentials generated in Shiprocket's API settings, not a personal account password. The seller workspace can create a shipment for a paid order, assign an AWB, request a label, schedule pickup and refresh tracking.
+
+Readiness checks confirm configuration only; they do not prove that external accounts have been approved or that live transactions work. Those require merchant-owned credentials and sandbox/live verification. See [docs/PHASE4_OPERATIONS.md](docs/PHASE4_OPERATIONS.md) for provisioning, migrations, privacy operations and storage setup.
+
+## Useful endpoints
+
+- `GET /health` and `GET /health/ready` — liveness and production configuration checks.
+- `GET /inventory`, `POST /inventory/products`, `PATCH /inventory/products/{id}`, and `DELETE /inventory/products/{id}` — catalog and inventory. Product deletion archives the listing so order history remains intact. Use `PATCH /inventory/products/{id}/posted-on-instagram` to update channel posting status.
+- `POST /chat/message` — ingest a website/social message into the orchestrated agent workflow.
+- `GET /webhooks/meta` and `POST /webhooks/meta` — Meta webhook handshake and inbound events.
+- `GET /conversations` and `POST /conversations/{id}/reply` — seller inbox and channel reply.
+- `POST /content/caption` — product-grounded social caption draft.
+- `POST /orders` and `POST /orders/{id}/payment/verify` — order and payment verification.
+- `POST /webhooks/razorpay` — signed payment events.
+- `POST /orders/{id}/fulfill`, `/label`, `/pickup`, and `GET /track` — shipment lifecycle. Fulfillment stores the tracking URL returned by Shiprocket; `/label` retries label generation after courier assignment.
+
+The PostgreSQL atomic reservation regression test runs in CI against its PostgreSQL service. To run it locally, set `TEST_POSTGRES_URL` to a disposable PostgreSQL database using the `postgresql+psycopg` SQLAlchemy URL format before running pytest.
+
+## Verification
+
+Install the pinned dev toolset with `python -m pip install -r requirements-dev.txt`. The CI checks are:
+
+```powershell
+ruff check .
+mypy --ignore-missing-imports core/config.py core/llm.py
+python -m pytest -q
+pip-audit -r requirements.txt
+pre-commit run --all-files
+```
+
+Runtime and development dependency inputs live in `requirements.in` and `requirements-dev.in`; generated, pinned lock files are `requirements.txt` and `requirements-dev.txt`. Use the two lock refresh commands in `AGENTS.md` when dependency changes are reviewed.
+
+The test suite uses offline test fixtures. Live provider calls require merchant credentials and are not made by the tests.

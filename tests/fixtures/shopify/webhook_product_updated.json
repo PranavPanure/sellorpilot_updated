@@ -1,0 +1,52 @@
+{
+  "id": 8101234567,
+  "title": "Moonstone Wire-Wrapped Ring (Updated)",
+  "body_html": "<p>Updated description for delicate sterling silver wire wrapped moonstone ring.</p>",
+  "vendor": "SellerPilot Studio",
+  "product_type": "Rings",
+  "status": "active",
+  "options": [
+    {
+      "name": "Size",
+      "position": 1,
+      "values": ["6", "7", "8"]
+    },
+    {
+      "name": "Color",
+      "position": 2,
+      "values": ["Silver Blue"]
+    }
+  ],
+  "variants": [
+    {
+      "id": 9101234501,
+      "product_id": 8101234567,
+      "title": "Size 6 / Silver Blue",
+      "price": "1499.00",
+      "sku": "SP-RING-MOON-6",
+      "position": 1,
+      "option1": "6",
+      "option2": "Silver Blue",
+      "inventory_item_id": 10101234501,
+      "inventory_quantity": 8
+    },
+    {
+      "id": 9101234502,
+      "product_id": 8101234567,
+      "title": "Size 7 / Silver Blue",
+      "price": "1499.00",
+      "sku": "SP-RING-MOON-7",
+      "position": 2,
+      "option1": "7",
+      "option2": "Silver Blue",
+      "inventory_item_id": 10101234502,
+      "inventory_quantity": 2
+    }
+  ],
+  "images": [
+    {
+      "id": 7101234501,
+      "src": "https://cdn.shopify.com/s/files/1/0001/products/moonstone_ring.jpg"
+    }
+  ]
+}

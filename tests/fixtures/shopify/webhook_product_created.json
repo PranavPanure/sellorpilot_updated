@@ -1,0 +1,40 @@
+{
+  "id": 8101234569,
+  "title": "Dainty Freshwater Pearl Choker",
+  "body_html": "<p>Luminous natural baroque pearls hand-strung with high-tensile silk thread.</p>",
+  "vendor": "SellerPilot Studio",
+  "product_type": "Necklaces",
+  "status": "active",
+  "options": [
+    {
+      "name": "Size",
+      "position": 1,
+      "values": ["14-16 inch adjustable"]
+    },
+    {
+      "name": "Color",
+      "position": 2,
+      "values": ["Iridescent White"]
+    }
+  ],
+  "variants": [
+    {
+      "id": 9101234521,
+      "product_id": 8101234569,
+      "title": "Default",
+      "price": "1850.00",
+      "sku": "SP-NECK-PEARL-01",
+      "position": 1,
+      "option1": "14-16 inch adjustable",
+      "option2": "Iridescent White",
+      "inventory_item_id": 10101234521,
+      "inventory_quantity": 6
+    }
+  ],
+  "images": [
+    {
+      "id": 7101234521,
+      "src": "https://cdn.shopify.com/s/files/1/0001/products/pearl_choker.jpg"
+    }
+  ]
+}

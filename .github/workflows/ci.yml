@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: sellerpilot_test
+          POSTGRES_USER: sellerpilot
+          POSTGRES_PASSWORD: sellerpilot_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sellerpilot -d sellerpilot_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_URL: postgresql+psycopg://sellerpilot:sellerpilot_test_password@localhost:5432/sellerpilot_test
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install pinned dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check .
+      - name: Mypy
+        run: mypy --ignore-missing-imports core/config.py core/llm.py
+      - name: Tests
+        run: python -m pytest -q --cov=agents --cov=api --cov=core --cov-report=term-missing --cov-fail-under=85
+      - name: Dependency audit
+        run: pip-audit -r requirements.txt

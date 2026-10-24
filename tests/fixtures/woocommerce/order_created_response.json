@@ -1,0 +1,35 @@
+{
+  "id": 7890,
+  "status": "processing",
+  "currency": "INR",
+  "total": "1450.00",
+  "customer_id": 12,
+  "billing": {
+    "first_name": "Priya",
+    "last_name": "Sharma",
+    "email": "customer@example.com",
+    "phone": "+919876543210"
+  },
+  "shipping": {
+    "first_name": "Priya",
+    "last_name": "Sharma",
+    "address_1": "Flat 402, Lotus Heights, Indiranagar",
+    "city": "Bengaluru",
+    "state": "KA",
+    "postcode": "560038",
+    "country": "IN"
+  },
+  "line_items": [
+    {
+      "id": 315,
+      "name": "Moonstone Wire-Wrapped Ring",
+      "product_id": 401,
+      "variation_id": 402,
+      "quantity": 1,
+      "subtotal": "1450.00",
+      "total": "1450.00",
+      "sku": "WC-RING-MOON-6",
+      "price": 1450
+    }
+  ]
+}
