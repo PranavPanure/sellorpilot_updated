@@ -39,6 +39,10 @@ def seed_database(db_session=None) -> dict[str, int]:
     Returns:
         dict containing counts of seeded items and alert metrics.
     """
+    from core.config import settings
+    if settings.APP_ENV == "production":
+        raise RuntimeError("Demo products must never load in production. Demo data exists only in an isolated demo tenant via scripts/seed_demo.py.")
+
     # 1. Initialize schema
     if db_session:
         Base.metadata.create_all(bind=db_session.get_bind())
