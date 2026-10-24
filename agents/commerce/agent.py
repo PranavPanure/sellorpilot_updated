@@ -241,34 +241,22 @@ class ConversationalCommerceAgent(CommerceService):
                 conversation_state=state,
             )
 
-        # Return policy inquiry vs refund/return request
-        if re.search(r"\b(?:return|refund|cancellation|exchange)\s+policy\b|\bpolicy\s+on\s+(?:returns?|refunds?)\b", text_lower):
+        # 2. Refunds & Return policy (excluding "return gift")
+        cleaned_for_refund = re.sub(r"\breturn\s+gifts?\b", "", text_lower)
+        if REFUND_PATTERN.search(cleaned_for_refund):
             return_policy = tenant_setting("RETURN_POLICY")
             if return_policy:
-                response_text = str(return_policy)
+                response_text = f"{return_policy} 🌿 I've also flagged this for seller review so the studio can assist you directly."
             else:
-                response_text = "Our team will confirm delivery and return details for you."
+                response_text = (
+                    "I'm sorry this isn't working out. 🌿 I've flagged your return or refund request for seller "
+                    "review. The studio will confirm the applicable options with you."
+                )
             return AgentAction(
                 agent="commerce",
                 intent=Intent.other,
                 product_id=None,
                 response_text=response_text,
-                escalate=False,
-                confidence=0.95,
-                conversation_state=state,
-            )
-
-        # 2. Refunds (excluding "return gift")
-        cleaned_for_refund = re.sub(r"\breturn\s+gifts?\b", "", text_lower)
-        if REFUND_PATTERN.search(cleaned_for_refund):
-            return AgentAction(
-                agent="commerce",
-                intent=Intent.other,
-                product_id=None,
-                response_text=(
-                    "I'm sorry this isn't working out. 🌿 I've flagged your return or refund request for seller "
-                    "review. The studio will confirm the applicable options with you."
-                ),
                 escalate=True,
                 escalation_reason="Seller review needed for a refund or return request.",
                 confidence=0.95,
@@ -519,6 +507,8 @@ class ConversationalCommerceAgent(CommerceService):
             "chain", "chains", "collar", "collars", "drops", "solitaire",
             "gold", "silver", "piece", "item", "product", "collection",
             "size", "sizes", "small", "medium", "large", "new", "classic",
+            "raw", "pure", "natural", "fine", "fresh", "real", "genuine",
+            "authentic", "vintage", "handmade", "handcrafted", "dainty",
         }
 
         # 1. Consecutive n-grams (2 to 4 words)
@@ -608,11 +598,23 @@ class ConversationalCommerceAgent(CommerceService):
         # 2. Named products in the latest message (supports multiple products in one message)
         named_in_latest: list[Product] = []
         clean_normalized = re.sub(r"[^\w\s]", " ", normalized_text)
-        for p in all_products:
-            p_name_lower = p.name.lower()
-            if p_name_lower in normalized_text or p_name_lower in clean_normalized:
+
+        exact_matches = [
+            p for p in all_products
+            if p.name.lower() in normalized_text or p.name.lower() in clean_normalized
+        ]
+        if len(exact_matches) == 1:
+            add_candidate(exact_matches[0], at_front=True)
+            named_in_latest.append(exact_matches[0])
+            if not ord_match:
+                state["active_product_id"] = exact_matches[0].id
+        else:
+            for p in exact_matches:
                 add_candidate(p)
                 named_in_latest.append(p)
+
+        for p in all_products:
+            if p in exact_matches:
                 continue
             phrases = self._extract_product_phrases(p)
             if any(
@@ -756,32 +758,58 @@ class ConversationalCommerceAgent(CommerceService):
                 )
                 if not item_exists and len(queried_item) >= 3:
                     prefix = "" if queried_item.endswith("s") or queried_item.startswith(("a ", "an ")) else "a "
+
+                    cat_words = ["ring", "rings", "necklace", "necklaces", "earring", "earrings", "bracelet", "bracelets", "choker", "chokers", "pendant", "pendants", "bangle", "bangles"]
+                    matched_cat_word = next((w for w in cat_words if re.search(r"\b" + w + r"\b", queried_item)), None)
+                    same_category_prods = []
+                    if matched_cat_word:
+                        singular = matched_cat_word.rstrip("s")
+                        same_category_prods = [
+                            p for p in all_active_products
+                            if singular in (p.category or "").lower() or singular in p.name.lower()
+                        ]
+
+                    if same_category_prods:
+                        alt_names = [p.name for p in same_category_prods[:3]]
+                        response_text = (
+                            f"We don't currently have {prefix}{queried_item} in our collection. "
+                            f"We do have beautiful handcrafted pieces like {', '.join(alt_names)}. "
+                            "Would you like to explore those?"
+                        )
+                    else:
+                        response_text = (
+                            f"We don't currently have {prefix}{queried_item} in our collection. "
+                            "Our team would be happy to check if we can source or craft this for you—would you like me to connect you with them?"
+                        )
+
                     return AgentAction(
                         agent="commerce",
                         intent=Intent.stock_query,
                         product_id=None,
-                        response_text=(
-                            f"We don't currently have {prefix}{queried_item} in our collection. "
-                            "Our team would be happy to check if we can source or craft this for you—would you like me to connect you with them?"
-                        ),
+                        response_text=response_text,
                         confidence=0.95,
                         conversation_state=conv_state,
                     )
 
         # 4. Handle multiple products named in one message (e.g. "pearl choker sold out? ok what about the opal ring")
-        named_in_text = []
         clean_text = re.sub(r"[^\w\s]", " ", text_lower)
-        for p in all_active_products:
-            if (
-                p.name.lower() in text_lower
-                or p.name.lower() in clean_text
-                or any(
+        exact_in_text = [
+            p for p in all_active_products
+            if p.name.lower() in text_lower or p.name.lower() in clean_text
+        ]
+        if len(exact_in_text) >= 2:
+            named_in_text = exact_in_text
+        elif len(exact_in_text) == 1:
+            named_in_text = exact_in_text
+        else:
+            named_in_text = []
+            for p in all_active_products:
+                if any(
                     re.search(r"\b" + re.escape(phrase) + r"\b", text_lower)
                     or re.search(r"\b" + re.escape(phrase) + r"\b", clean_text)
                     for phrase in self._extract_product_phrases(p)
-                )
-            ):
-                named_in_text.append(p)
+                ):
+                    named_in_text.append(p)
 
         if len(named_in_text) >= 2:
             first_p, second_p = named_in_text[0], named_in_text[1]
