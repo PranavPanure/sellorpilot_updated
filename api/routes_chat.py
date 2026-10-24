@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.exc import IntegrityError
 from core.schemas import AgentAction, Event, IncomingMessage, Intent
 from core.config import settings
@@ -452,18 +453,24 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
                         f"This reservation will be held for {ttl} minutes. Once payment is confirmed, your order will be placed and dispatched!"
                     )
                 else:
+                    order_obj.status = "awaiting_payment"
+                    db.flush()
                     resp_text = (
                         f"I have reserved {order_obj.quantity} x {order_obj.product_name} for you (Order ID: {order_obj.order_id})! 🛍️\n\n"
-                        f"This reservation will be held for {ttl} minutes. Once payment is confirmed, your order will be placed and dispatched!"
+                        f"Our team will confirm your order and assist with payment details directly.\n\n"
+                        f"This reservation will be held for {ttl} minutes."
                     )
 
                 updated_state["pending_question"] = "awaiting_payment"
                 updated_state["checkout_step"] = "awaiting_payment"
                 updated_state["active_order_id"] = order_obj.order_id
+                escalate_flag = not (razorpay_gateway.configured and tenant_setting("RAZORPAY_WEBHOOK_SECRET"))
                 result = result.model_copy(update={
                     "order_id": order_obj.order_id,
                     "response_text": resp_text,
                     "conversation_state": updated_state,
+                    "escalate": escalate_flag or result.escalate,
+                    "escalation_reason": ("Order placed awaiting offline payment confirmation." if escalate_flag else result.escalation_reason),
                 })
             elif razorpay_gateway.configured and tenant_setting("RAZORPAY_WEBHOOK_SECRET"):
                 order = place_dm_order_record(db, request.app.state.inventory_service,
@@ -471,7 +478,7 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
                     product_id=product_id, quantity=quantity)
                 result = result.model_copy(update={
                     "order_id": order["order_id"],
-                    "response_text": f"Your order {order['order_id']} is reserved for payment. Complete checkout securely here: {order['payment_url']}",
+                    "response_text": f"I have reserved {quantity} x {order.get('product_name', 'item')} for you (Order ID: {order['order_id']})! Please complete your payment using this link: {order['payment_url']} to confirm your order.",
                 })
             else:
                 order = place_order_record(db, request.app.state.inventory_service,
@@ -510,6 +517,7 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
 
     if getattr(result, "conversation_state", None):
         conversation.state = result.conversation_state
+        flag_modified(conversation, "state")
     conversation.updated_at = utcnow()
     if result.escalate:
         # A newly escalated customer message reopens a previously resolved thread
