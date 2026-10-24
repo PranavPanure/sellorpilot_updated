@@ -296,7 +296,6 @@ def test_contract_adjust_stock_variant(inventory_provider):
     assert len(variants) > 0
 
     target = variants[0]
-    initial_qty = target.quantity
 
     # Positive adjustment
     ok, status, prev, err = service.adjust_stock(test_product_id, 3, "Restock variant", variant_id=target.id)

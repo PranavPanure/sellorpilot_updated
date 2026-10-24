@@ -1,26 +1,22 @@
 """Tenant-scoped customer data export, erasure, consent, retention, and DPDP audit controls."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from core.audit import log_audit_event
-from core.config import settings
 from core.security import (
-    require_admin_access,
-    require_owner_access,
     require_permission,
     require_seller_access,
 )
 from core.time import utcnow
 from db.base import get_db
 from db.conversation_models import (
-    ConversationNoteORM,
     ConversationORM,
     CustomerConsentORM,
     MessageORM,

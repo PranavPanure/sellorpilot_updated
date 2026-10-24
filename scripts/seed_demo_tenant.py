@@ -19,6 +19,7 @@ import logging
 import sys
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 # Ensure repository root is on sys.path
 root_dir = Path(__file__).resolve().parent.parent
@@ -47,11 +48,10 @@ from db.conversation_models import (
 )
 from db.inventory_models import InventoryItemORM, ProductORM, ProductVariantORM
 from db.pii import customer_lookup_hash
-from db.security_models import AuditLogORM, TenantRetentionPolicyORM
+from db.security_models import TenantRetentionPolicyORM
 from db.tenant_models import MembershipORM, TenantORM, UserORM
 from db.tenant_scope import current_tenant_id
 
-from cryptography.fernet import Fernet
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("sellerpilot.demo_tenant")
@@ -472,7 +472,7 @@ def main():
     print(f"[+] Pre-seeded Sales: {res['orders_count']} completed orders (₹{res['revenue']:,.2f})")
     print(f"[+] Owner Email:      {res['owner_email']}")
     print(f"[+] Owner Password:   {res['owner_password']}")
-    print(f"\nWeb Workspace URL:    http://localhost:8000/#workspace")
+    print("\nWeb Workspace URL:    http://localhost:8000/#workspace")
 
     if args.walkthrough:
         print("\nLaunching scripted walkthrough...")

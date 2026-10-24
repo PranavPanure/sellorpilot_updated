@@ -141,7 +141,10 @@ class TenantContextMiddleware:
             with SessionLocal() as db:
                 tenant = db.query(TenantORM).filter_by(id=raw_id).first()
                 if tenant and tenant.encrypted_settings:
-                    current_tenant_settings.set(decrypt_tenant_settings(tenant.encrypted_settings))
+                    try:
+                        current_tenant_settings.set(decrypt_tenant_settings(tenant.encrypted_settings))
+                    except Exception:
+                        current_tenant_settings.set({})
             await self.app(scope, receive, send)
         finally:
             current_tenant_settings.reset(settings_token)

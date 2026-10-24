@@ -15,7 +15,6 @@ from core.metrics import metrics_collector
 from core.queue import WebhookJob, webhook_queue
 from core.tenants import activate_tenant
 from db.base import SessionLocal
-from db.tenant_scope import current_tenant_id
 
 logger = logging.getLogger("sellerpilot.webhook_worker")
 
@@ -24,7 +23,6 @@ def process_webhook_job(job: WebhookJob, app: Any = None) -> None:
     """Synchronously dispatch and execute a single webhook job inside DB transaction."""
     event_type = job.event_type
     tenant_id = job.tenant_id
-    payload = job.payload
 
     with SessionLocal() as db:
         with activate_tenant(db, tenant_id):
@@ -216,7 +214,7 @@ def _process_telegram_webhook(job: WebhookJob, db, app: Any) -> None:
 
 def _process_payment_webhook(job: WebhookJob, db) -> None:
     from api.routes_orders import (
-        OrderORM, RazorpayEventORM, restore_unpaid_order_stock, send_customer_order_status_message
+        OrderORM, restore_unpaid_order_stock, send_customer_order_status_message
     )
     from db.agent_models import WebhookOutboxORM
 

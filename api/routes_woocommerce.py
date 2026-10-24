@@ -14,13 +14,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
 import logging
-import re
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -29,7 +27,6 @@ from agents.inventory.woocommerce_provider import WooCommerceInventoryService
 from core.config import settings
 from core.security import require_owner_access, require_seller_access
 from core.tenants import activate_tenant, decrypt_tenant_settings, encrypt_tenant_settings, tenant_setting
-from core.time import utcnow
 from db.agent_models import WebhookOutboxORM
 from db.base import get_db
 from db.tenant_models import TenantORM

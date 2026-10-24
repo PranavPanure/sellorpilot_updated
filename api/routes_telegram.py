@@ -38,7 +38,6 @@ from db.conversation_models import ConversationORM, MessageORM
 from db.inventory_models import ProductORM
 from db.pii import customer_lookup_hash
 from db.tenant_models import TenantORM
-from core.queue import WebhookJob, webhook_queue
 
 logger = logging.getLogger(__name__)
 

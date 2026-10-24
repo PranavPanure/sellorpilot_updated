@@ -1,14 +1,11 @@
 """Keep offline test behavior explicit and isolated from local deployment settings."""
-
+import pytest
 from core.config import settings
 
 # Set before test modules import the FastAPI app so its startup lifecycle is offline.
 # Production configuration remains the application's default outside pytest.
 settings.APP_ENV = "development"
 settings.USE_MOCKS = True
-
-
-import pytest
 
 
 @pytest.fixture(autouse=True)

@@ -43,9 +43,8 @@ from api.routes_analytics import (
     compute_revenue_from_chat,
     compute_top_asked_products,
 )
-from core.time import utcnow
 from db.base import SessionLocal
-from db.conversation_models import ConversationNoteORM, ConversationORM, MessageORM, OrderORM
+from db.conversation_models import ConversationORM, MessageORM, OrderORM
 from db.inventory_models import InventoryItemORM, ProductORM, ProductVariantORM
 from db.tenant_scope import current_tenant_id
 from scripts.seed_demo_tenant import DEMO_TENANT_ID, seed_demo_tenant
@@ -98,8 +97,8 @@ def run_walkthrough(fast: bool = False) -> None:
         # STEP 1: CATALOG & INVENTORY INTELLIGENCE
         # ==============================================================================
         print_step(1, "CATALOG & REAL-TIME MULTI-VARIANT INVENTORY")
-        print(f"SellerPilot connects directly to the store inventory provider.")
-        print(f"Reading real-time prices, GI certificates, and per-variant stock levels:\n")
+        print("SellerPilot connects directly to the store inventory provider.")
+        print("Reading real-time prices, GI certificates, and per-variant stock levels:\n")
 
         products = db.query(ProductORM).filter_by(tenant_id=DEMO_TENANT_ID, is_active=True).all()
         for idx, p in enumerate(products, 1):
@@ -120,7 +119,7 @@ def run_walkthrough(fast: bool = False) -> None:
         # ==============================================================================
         print_step(2, "INBOUND WHATSAPP INQUIRY & HIGH-CONFIDENCE AI REPLY")
         print(f"Channel: {GREEN}WhatsApp Business API{RESET} | Customer: {BOLD}Priya Sharma{RESET} (+91 98200 11223)")
-        print(f"Scenario: Customer inquires about GI-certified Pashmina Shawl colorways.\n")
+        print("Scenario: Customer inquires about GI-certified Pashmina Shawl colorways.\n")
 
         print(f"  {BOLD}Customer [14:02:10]:{RESET} 'Hi! Do you have the authentic Kashmiri Pashmina Shawl in stock? Which colors?'")
         delay(1.0, fast)
@@ -128,9 +127,9 @@ def run_walkthrough(fast: bool = False) -> None:
         print(f"  {DIM}[Response Engine]: Calculating stock across variants (Natural Ivory: 6, Charcoal: 4)... Response latency: 1.2s{RESET}")
         delay(1.0, fast)
         print(f"  {GREEN}{BOLD}Agent Reply [14:02:11]:{RESET} 'Hello Priya! Yes, our GI-certified Handwoven Kashmiri Pashmina Shawl (₹8,500) is in stock in two elegant variants:")
-        print(f"    • Natural Ivory Silk Blend (6 available)")
-        print(f"    • Charcoal Black Embroidered (4 available)")
-        print(f"    Each shawl includes an authentic government GI certification tag. Would you like me to reserve one for you?'\n")
+        print("    • Natural Ivory Silk Blend (6 available)")
+        print("    • Charcoal Black Embroidered (4 available)")
+        print("    Each shawl includes an authentic government GI certification tag. Would you like me to reserve one for you?'\n")
 
         delay(1.5, fast)
 
@@ -138,19 +137,19 @@ def run_walkthrough(fast: bool = False) -> None:
         # STEP 3: CONVERSATION TO ORDER CONVERSION
         # ==============================================================================
         print_step(3, "IN-CHAT CHECKOUT LINK & AUTOMATED CONVERSION ATTRIBUTION")
-        print(f"Customer confirms variant choice and asks to complete payment.\n")
+        print("Customer confirms variant choice and asks to complete payment.\n")
 
         print(f"  {BOLD}Customer [14:03:05]:{RESET} 'I would love the Natural Ivory one. Please send payment link.'")
         delay(0.8, fast)
         print(f"  {GREEN}{BOLD}Agent Reply [14:03:07]:{RESET} 'Wonderful choice! Here is your secure 1-click Razorpay checkout link:")
-        print(f"    👉 https://rzp.io/l/demo_pashmina_ivory")
-        print(f"    Total: ₹8,500 (Free Express Courier shipping across India included)'\n")
+        print("    👉 https://rzp.io/l/demo_pashmina_ivory")
+        print("    Total: ₹8,500 (Free Express Courier shipping across India included)'\n")
 
         delay(1.0, fast)
         print(f"  {MAGENTA}⚡ [Webhook Event: razorpay.payment.captured]{RESET}")
         print(f"  {GREEN}✓ Order SP-882104 confirmed!{RESET}")
-        print(f"    • Product: Handwoven Kashmiri Pashmina Shawl (Natural Ivory)")
-        print(f"    • Customer: Priya Sharma (Mumbai, Maharashtra 400050)")
+        print("    • Product: Handwoven Kashmiri Pashmina Shawl (Natural Ivory)")
+        print("    • Customer: Priya Sharma (Mumbai, Maharashtra 400050)")
         print(f"    • Revenue Attributed to WhatsApp Chat: {BOLD}{GREEN}₹8,500.00{RESET}\n")
 
         delay(1.5, fast)
@@ -179,7 +178,7 @@ def run_walkthrough(fast: bool = False) -> None:
         # STEP 5: INDIA DPDP ACT 2023 PRIVACY & AUDIT LOGS
         # ==============================================================================
         print_step(5, "INDIA DPDP ACT 2023 STATUTORY COMPLIANCE")
-        print(f"SellerPilot provides complete statutory privacy controls out of the box:\n")
+        print("SellerPilot provides complete statutory privacy controls out of the box:\n")
         print(f"  1. {BOLD}Notice & Consent:{RESET} Multilingual DPDP Section 5 notice generated dynamically from stored data.")
         print(f"  2. {BOLD}Customer Consent Record:{RESET} Customer Priya Sharma consent recorded with purpose 'COMMERCE_FULFILMENT'.")
         print(f"  3. {BOLD}Right to Erasure (Sec 12):{RESET} 1-click customer erasure with cryptographic order anonymization.")

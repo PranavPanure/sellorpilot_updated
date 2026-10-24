@@ -3,7 +3,6 @@
 from contextlib import asynccontextmanager, suppress
 import asyncio
 import logging
-import json
 import time
 import uuid
 from contextvars import ContextVar
