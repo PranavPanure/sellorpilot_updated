@@ -241,6 +241,23 @@ class ConversationalCommerceAgent(CommerceService):
                 conversation_state=state,
             )
 
+        # Return policy inquiry vs refund/return request
+        if re.search(r"\b(?:return|refund|cancellation|exchange)\s+policy\b|\bpolicy\s+on\s+(?:returns?|refunds?)\b", text_lower):
+            return_policy = tenant_setting("RETURN_POLICY")
+            if return_policy:
+                response_text = str(return_policy)
+            else:
+                response_text = "Our team will confirm delivery and return details for you."
+            return AgentAction(
+                agent="commerce",
+                intent=Intent.other,
+                product_id=None,
+                response_text=response_text,
+                escalate=False,
+                confidence=0.95,
+                conversation_state=state,
+            )
+
         # 2. Refunds (excluding "return gift")
         cleaned_for_refund = re.sub(r"\breturn\s+gifts?\b", "", text_lower)
         if REFUND_PATTERN.search(cleaned_for_refund):
@@ -483,6 +500,62 @@ class ConversationalCommerceAgent(CommerceService):
 
         return None
 
+    def _extract_product_phrases(self, product: Product) -> list[str]:
+        """Dynamically derive search phrases and keywords for any product."""
+        phrases: set[str] = set()
+        raw_name = product.name.lower().strip()
+        if raw_name:
+            phrases.add(raw_name)
+
+        clean_name = re.sub(r"[^\w\s]", " ", raw_name)
+        words = [w for w in clean_name.split() if w]
+
+        # Stop words that alone are too generic to identify a single product
+        generic_words = {
+            "the", "a", "an", "and", "in", "of", "for", "with", "to",
+            "ring", "rings", "necklace", "necklaces", "earring", "earrings",
+            "bracelet", "bracelets", "bangle", "bangles", "cuff", "cuffs",
+            "choker", "chokers", "pendant", "pendants", "stud", "studs",
+            "chain", "chains", "collar", "collars", "drops", "solitaire",
+            "gold", "silver", "piece", "item", "product", "collection",
+            "size", "sizes", "small", "medium", "large", "new", "classic",
+        }
+
+        # 1. Consecutive n-grams (2 to 4 words)
+        n = len(words)
+        for length in range(2, min(n + 1, 5)):
+            for i in range(n - length + 1):
+                ngram = " ".join(words[i : i + length])
+                phrases.add(ngram)
+
+        # 2. Distinctive single words
+        distinctive = [w for w in words if w not in generic_words and len(w) >= 3]
+        for w in distinctive:
+            phrases.add(w)
+
+        # 3. Distinctive word + category words (e.g. "moonstone ring", "opal ring")
+        cat = (product.category or "").lower().strip()
+        cat_words = [c for c in re.sub(r"[^\w\s]", " ", cat).split() if c]
+        for w in distinctive:
+            for c in cat_words:
+                phrases.add(f"{w} {c}")
+                if c.endswith("s"):
+                    phrases.add(f"{w} {c[:-1]}")
+
+        # 4. Material words
+        mat = (product.material or "").lower().strip()
+        if mat:
+            clean_mat = re.sub(r"[^\w\s]", " ", mat)
+            mat_words = [m for m in clean_mat.split() if m not in generic_words and len(m) >= 3]
+            for m in mat_words:
+                phrases.add(m)
+                for c in cat_words:
+                    phrases.add(f"{m} {c}")
+                    if c.endswith("s"):
+                        phrases.add(f"{m} {c[:-1]}")
+
+        return sorted(phrases, key=lambda s: len(s), reverse=True)
+
     def _retrieve_candidates(
         self, text: str, state: dict[str, Any], inventory: InventoryService
     ) -> tuple[list[Product], dict[str, Any]]:
@@ -533,32 +606,20 @@ class ConversationalCommerceAgent(CommerceService):
                     state["active_product_id"] = chosen_prod.id
 
         # 2. Named products in the latest message (supports multiple products in one message)
-        key_phrases: dict[str, list[str]] = {
-            "prod-101": ["moonstone wire", "moonstone ring", "wire wrapped ring", "moonstone"],
-            "prod-102": ["raw emerald", "emerald pendant", "emerald necklace", "emerald"],
-            "prod-103": ["pearl choker", "freshwater pearl", "dainty freshwater", "pearl"],
-            "prod-104": ["rose gold bangle", "hammered bangle", "rose gold", "bangle"],
-            "prod-105": ["labradorite drops", "sunburst labradorite", "labradorite"],
-            "prod-106": ["amethyst cluster", "amethyst studs", "amethyst"],
-            "prod-107": ["turquoise bohemian", "turquoise cuff", "turquoise"],
-            "prod-108": ["herringbone chain", "layering necklace", "herringbone"],
-            "prod-109": ["opal solitaire", "opal ring", "stacking ring", "opal"],
-            "prod-110": ["garnet teardrop", "garnet dangle", "garnet earrings", "garnet"],
-            "prod-111": ["lapis lazuli", "signet ring", "lapis signet", "lapis"],
-            "prod-112": ["citrine sunshine", "citrine bracelet", "citrine"],
-            "prod-113": ["moss agate", "botanical ring", "moss agate ring", "agate"],
-            "prod-114": ["black onyx", "threader earrings", "onyx"],
-            "prod-115": ["carnelian statement", "collar necklace", "carnelian collar", "carnelian"],
-        }
         named_in_latest: list[Product] = []
+        clean_normalized = re.sub(r"[^\w\s]", " ", normalized_text)
         for p in all_products:
             p_name_lower = p.name.lower()
-            if p_name_lower in normalized_text:
+            if p_name_lower in normalized_text or p_name_lower in clean_normalized:
                 add_candidate(p)
                 named_in_latest.append(p)
                 continue
-            phrases = key_phrases.get(p.id, [])
-            if any(re.search(r"\b" + re.escape(phrase) + r"\b", normalized_text) for phrase in phrases):
+            phrases = self._extract_product_phrases(p)
+            if any(
+                re.search(r"\b" + re.escape(phrase) + r"\b", normalized_text)
+                or re.search(r"\b" + re.escape(phrase) + r"\b", clean_normalized)
+                for phrase in phrases
+            ):
                 add_candidate(p)
                 named_in_latest.append(p)
 
@@ -593,7 +654,7 @@ class ConversationalCommerceAgent(CommerceService):
         target_category = detected_category or state.get("last_category")
         budget = float(budget_match.group(1)) if budget_match else None
 
-        if not is_specific_single and (detected_category or budget or is_general_cat or (is_browse_words and target_category)):
+        if not is_specific_single and (is_general_cat or budget is not None or (is_browse_words and target_category)):
             browse_matches = []
             for p in all_products:
                 if target_category and target_category.lower() != p.category.lower():
@@ -633,6 +694,22 @@ class ConversationalCommerceAgent(CommerceService):
             "last_category": None,
         }
 
+        # Zero active products guard (fail-closed, never invent catalog)
+        all_active_products = inventory.find_products("")
+        if not all_active_products:
+            return AgentAction(
+                agent="commerce",
+                intent=Intent.other,
+                response_text=(
+                    "This store hasn't listed any products yet. "
+                    "I've flagged your message for the team so someone can assist you directly."
+                ),
+                escalate=True,
+                escalation_reason="Store has no active products in catalog.",
+                confidence=1.0,
+                conversation_state=conv_state,
+            )
+
         if (settings.APP_ENV == "production" or not settings.USE_MOCKS) and not self.llm_client.api_key:
             return AgentAction(
                 agent="commerce",
@@ -658,45 +735,51 @@ class ConversationalCommerceAgent(CommerceService):
         # 2. Candidate retrieval (state.active_product + named products in latest msg + ordinals + category/budget browse)
         candidates, conv_state = self._retrieve_candidates(text, conv_state, inventory)
 
-        # 3. Check for specific catalog misses (e.g. "do you have a diamond ring?")
-        # Must NOT pretend to have it if not in catalog
-        if re.search(r"\bdiamond\b", text_lower) and not any("diamond" in p.name.lower() or "diamond" in p.material.lower() for p in candidates):
-            response = (
-                "We don't currently have a diamond ring in our collection. We do have beautiful handcrafted rings in "
-                "moonstone, opal, and lapis lazuli. Would you like to explore those?"
+        # 3. Check for catalog misses on explicit product inquiries (e.g. "do you have a diamond ring?")
+        # Must NOT pretend to have it if not in catalog and never recommend ungrounded items.
+        if not candidates:
+            item_query_match = re.search(
+                r"\b(?:do\s+you\s+have|looking\s+for|got\s+any|search\s+for)\s+(?:a\s+|an\s+)?([a-zA-Z\s]+?)(?:\?|$|\.|\s+in\s+stock)",
+                text_lower,
             )
-            conv_state["last_category"] = "Rings"
-            return AgentAction(
-                agent="commerce",
-                intent=Intent.stock_query,
-                product_id=None,
-                response_text=response,
-                confidence=0.95,
-                conversation_state=conv_state,
-            )
+            if item_query_match:
+                queried_item = item_query_match.group(1).strip()
+                queried_item = re.sub(r"^any\s+", "", queried_item)
+                item_exists = any(
+                    p.name.lower() in queried_item
+                    or queried_item in p.name.lower()
+                    or any(
+                        re.search(r"\b" + re.escape(phrase) + r"\b", queried_item)
+                        for phrase in self._extract_product_phrases(p)
+                    )
+                    for p in all_active_products
+                )
+                if not item_exists and len(queried_item) >= 3:
+                    prefix = "" if queried_item.endswith("s") or queried_item.startswith(("a ", "an ")) else "a "
+                    return AgentAction(
+                        agent="commerce",
+                        intent=Intent.stock_query,
+                        product_id=None,
+                        response_text=(
+                            f"We don't currently have {prefix}{queried_item} in our collection. "
+                            "Our team would be happy to check if we can source or craft this for you—would you like me to connect you with them?"
+                        ),
+                        confidence=0.95,
+                        conversation_state=conv_state,
+                    )
 
         # 4. Handle multiple products named in one message (e.g. "pearl choker sold out? ok what about the opal ring")
-        key_phrases_detect = {
-            "prod-101": ["moonstone wire", "moonstone ring", "wire wrapped ring", "moonstone"],
-            "prod-102": ["raw emerald", "emerald pendant", "emerald necklace", "emerald"],
-            "prod-103": ["pearl choker", "freshwater pearl", "dainty freshwater", "pearl"],
-            "prod-104": ["rose gold bangle", "hammered bangle", "rose gold", "bangle"],
-            "prod-105": ["labradorite drops", "sunburst labradorite", "labradorite"],
-            "prod-106": ["amethyst cluster", "amethyst studs", "amethyst"],
-            "prod-107": ["turquoise bohemian", "turquoise cuff", "turquoise"],
-            "prod-108": ["herringbone chain", "layering necklace", "herringbone"],
-            "prod-109": ["opal solitaire", "opal ring", "stacking ring", "opal"],
-            "prod-110": ["garnet teardrop", "garnet dangle", "garnet earrings", "garnet"],
-            "prod-111": ["lapis lazuli", "signet ring", "lapis signet", "lapis"],
-            "prod-112": ["citrine sunshine", "citrine bracelet", "citrine"],
-            "prod-113": ["moss agate", "botanical ring", "moss agate ring", "agate"],
-            "prod-114": ["black onyx", "threader earrings", "onyx"],
-            "prod-115": ["carnelian statement", "collar necklace", "carnelian collar", "carnelian"],
-        }
         named_in_text = []
-        for p in inventory.find_products(""):
-            if p.name.lower() in text_lower or any(
-                re.search(r"\b" + re.escape(phrase) + r"\b", text_lower) for phrase in key_phrases_detect.get(p.id, [])
+        clean_text = re.sub(r"[^\w\s]", " ", text_lower)
+        for p in all_active_products:
+            if (
+                p.name.lower() in text_lower
+                or p.name.lower() in clean_text
+                or any(
+                    re.search(r"\b" + re.escape(phrase) + r"\b", text_lower)
+                    or re.search(r"\b" + re.escape(phrase) + r"\b", clean_text)
+                    for phrase in self._extract_product_phrases(p)
+                )
             ):
                 named_in_text.append(p)
 
@@ -1001,7 +1084,7 @@ class ConversationalCommerceAgent(CommerceService):
             if shipping_policy:
                 response = str(shipping_policy)
             else:
-                response = "I don't have our live courier tracking or shipping timelines connected right now. Our team will confirm the delivery details for you."
+                response = "I don't have our live courier tracking or shipping timelines connected right now. Our team will confirm delivery and return details for you."
             return AgentAction(
                 agent="commerce",
                 intent=Intent.shipping_query,
@@ -1109,6 +1192,25 @@ class ConversationalCommerceAgent(CommerceService):
                 product_id=product.id,
                 response_text=response,
                 confidence=0.95,
+                conversation_state=state,
+            )
+
+        # If customer asked about products or price/stock but no product was found in catalog
+        if not product and (
+            decision.intent in ("catalog", "price_query", "stock_query")
+            or any(w in text_lower for w in ["price", "cost", "how much", "kitna", "stock", "available", "buy", "have"])
+        ):
+            return AgentAction(
+                agent="commerce",
+                intent=Intent.other,
+                product_id=None,
+                response_text=(
+                    "I couldn't find that item in our catalog. "
+                    "I've flagged this for our team so someone can assist you directly with what you're looking for."
+                ),
+                escalate=True,
+                escalation_reason="Item requested by customer was not found in catalog.",
+                confidence=0.9,
                 conversation_state=state,
             )
 
