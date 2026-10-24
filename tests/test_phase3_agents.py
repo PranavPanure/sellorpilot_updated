@@ -133,7 +133,7 @@ def test_whatsapp_optout_stops_future_agent_replies():
         second = process_incoming_message(IncomingMessage(message_id="after-stop", customer_id="wa-customer",
             channel="whatsapp", text="Hello"), request, db)
         assert first["opted_out"] and second["opted_out"]
-        assert db.query(ConversationORM).filter_by(customer_id="wa-customer").one().opted_out
+        assert db.query(ConversationORM).filter_by(id=conversation.id).one().opted_out
     Base.metadata.drop_all(engine)
     engine.dispose()
 
@@ -152,7 +152,7 @@ def test_new_escalation_reopens_resolved_attention_thread():
         result = process_incoming_message(IncomingMessage(message_id="unknown-order", customer_id="wa-customer",
             channel="whatsapp", text="Track SP-UNKNOWN-0001"), request, db)
         assert result["action"]["escalate"]
-        assert db.query(ConversationORM).filter_by(customer_id="wa-customer").one().resolved_at is None
+        assert db.query(ConversationORM).filter_by(id=conversation.id).one().resolved_at is None
     Base.metadata.drop_all(engine)
     engine.dispose()
 
