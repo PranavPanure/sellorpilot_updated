@@ -1,4 +1,4 @@
-# SellerPilot AI
+# SellerPilot AI Updated
 
 SellerPilot AI is a category-agnostic operations platform for direct-to-consumer businesses. It brings channel conversations, catalog and inventory, product-aware social content, order status, payment verification and shipment operations into one SellerPilot workspace. The web app is a responsive SaaS-style marketing site and authenticated seller workspace; it is not built with Streamlit.
 
