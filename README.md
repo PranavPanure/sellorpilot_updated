@@ -77,14 +77,14 @@ Key areas to explore in the workspace:
 - Merchant profile, currency, checkout URL, provider credentials and brand voice samples are stored per tenant through `/tenant/settings` and encrypted with `TENANT_ENCRYPTION_KEY`.
 - Platform-level configuration such as Anthropic key, Meta app secret / webhook verification token, storage provider, and encryption keys remains in the environment.
 - Products accept open-text category and product attributes; SellerPilot does not constrain the catalog to jewelry or another vertical.
-- Choose `LLM_PROVIDER=anthropic` or `LLM_PROVIDER=openai`; configure `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` for the selected provider. Free OpenAI-compatible provider presets and privacy caveats are in [docs/FREE_SETUP.md](docs/FREE_SETUP.md).
+- Gemini is the default LLM provider: set `GEMINI_API_KEY` and optionally `GEMINI_MODEL`. To use Anthropic, explicitly set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`; other OpenAI-compatible services use `LLM_PROVIDER=openai`, `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL`. Free provider presets and privacy caveats are in [docs/FREE_SETUP.md](docs/FREE_SETUP.md).
 - `AGENT_MODE=classic` is the default. `AGENT_MODE=tools` opts into bounded, validated catalog/order tools; orders still require the existing checkout flow.
 - `TELEGRAM_ASYNC_PROCESSING=true` queues webhook work for the worker. Set it to `false` only for inline processing and local debugging.
 
 ## Production setup
 
 1. Set `APP_ENV=production`, `USE_MOCKS=false`, `DEBUG=false`, a production PostgreSQL URL, platform admin token and strong Fernet keys.
-2. Configure the selected LLM provider (`LLM_PROVIDER`, `LLM_API_KEY`, and, for OpenAI-compatible APIs, `LLM_BASE_URL` and `LLM_MODEL`), Meta app-level webhook credentials, and S3/R2 in platform secrets. Configure each merchant's Meta access token, Razorpay keys and Shiprocket credentials in encrypted tenant settings.
+2. Configure the selected LLM provider in platform secrets (`GEMINI_API_KEY` by default, or explicit provider-specific settings), Meta app-level webhook credentials, and S3/R2. Configure each merchant's Meta access token, Razorpay keys and Shiprocket credentials in encrypted tenant settings.
 3. Deploy behind HTTPS. Configure Meta's callback at `https://YOUR_HOST/webhooks/meta`; configure each Razorpay webhook at `https://YOUR_HOST/webhooks/razorpay?tenant_id=TENANT_ID`.
 4. Set the Shiprocket pickup location and confirm customer address data is available through the connected checkout/order flow.
 5. Install the pinned runtime dependencies, then confirm `/health/ready` returns HTTP 200 and complete provider sandbox transactions before switching accounts to live mode. Production readiness requires PostgreSQL, encryption, live LLM, configured tenant providers, object storage, seller auth and disabled mocks.
@@ -111,7 +111,7 @@ When a customer asks to order in a social conversation, SellerPilot checks produ
 
 ## Live integrations
 
-- **LLM:** Configure `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL`; Anthropic remains the default provider. Use the workspace's **Test live AI** action to make an explicit connection check.
+- **LLM:** Gemini is selected by default using `GEMINI_API_KEY` and `GEMINI_MODEL`; set `LLM_PROVIDER=anthropic` to explicitly use Anthropic, or `LLM_PROVIDER=openai` for another compatible service. Use the workspace's **Test live AI** action to make an explicit connection check.
 - **Meta Cloud APIs:** Keep `META_APP_SECRET` and `META_WEBHOOK_VERIFY_TOKEN` at platform level. Save each tenant's access token, WhatsApp phone-number ID, Instagram page ID and graph API version through encrypted tenant settings. Eligibility, permissions, subscriptions and message policies are controlled by Meta.
 - **Razorpay:** Save each tenant's key ID, key secret and webhook secret through encrypted tenant settings. The server creates provider orders from catalog prices, verifies checkout signatures and confirms captured status.
 - **Shiprocket:** Save each tenant's API email, password and pickup location through encrypted tenant settings. Use the API user credentials generated in Shiprocket's API settings, not a personal account password. The seller workspace can create a shipment for a paid order, assign an AWB, request a label, schedule pickup and refresh tracking.

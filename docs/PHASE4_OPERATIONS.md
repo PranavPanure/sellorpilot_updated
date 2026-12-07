@@ -5,7 +5,7 @@
 - Run Python 3.12 and install `requirements.txt` (or `requirements-dev.txt` locally).
 - Production must use PostgreSQL. Startup refuses SQLite in `APP_ENV=production`.
 - Set `TENANT_ENCRYPTION_KEY` and `PII_ENCRYPTION_KEY` to independent Fernet keys. Keep them in the deployment secret manager and preserve them through backups/rotation; losing either key makes encrypted settings or customer data unreadable.
-- Set the platform `PLATFORM_ADMIN_TOKEN`, Anthropic API key, Meta app secret and webhook verification token.
+- Set the platform `PLATFORM_ADMIN_TOKEN`, Gemini API key (default provider) or the explicitly selected provider's credential, Meta app secret and webhook verification token.
 - Configure S3 or R2 (`S3_BUCKET`, region/endpoint as needed) and an AWS-compatible credential source (instance role is preferred; otherwise use the platform secret store).
 - Configure merchant profile, Meta access tokens and IDs, Razorpay keys, Shiprocket credentials and optional SMTP/brand voice through the encrypted tenant settings API.
 

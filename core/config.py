@@ -18,7 +18,10 @@ class Settings(BaseSettings):
 
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-4-6"
-    LLM_PROVIDER: Literal["anthropic", "openai"] = "anthropic"
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = ""
+    GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    LLM_PROVIDER: Literal["anthropic", "openai", "gemini"] = "gemini"
     LLM_API_KEY: str = ""
     LLM_BASE_URL: str = "https://api.openai.com/v1"
     LLM_MODEL: str = ""
@@ -114,14 +117,30 @@ class Settings(BaseSettings):
 
     @property
     def llm_api_key(self) -> str:
-        """Return the credential for the selected provider, preserving Anthropic legacy config."""
+        """Return the selected provider credential without falling across providers."""
+        if self.LLM_PROVIDER == "gemini":
+            return self.GEMINI_API_KEY or self.LLM_API_KEY
         if self.LLM_PROVIDER == "openai":
             return self.LLM_API_KEY
         return self.LLM_API_KEY or self.ANTHROPIC_API_KEY
 
     @property
+    def llm_base_url(self) -> str:
+        """Return the selected OpenAI-compatible provider endpoint."""
+        if self.LLM_PROVIDER == "gemini":
+            return self.GEMINI_BASE_URL
+        return self.LLM_BASE_URL
+
+    @property
+    def llm_uses_openai_compatible_api(self) -> bool:
+        """Whether the selected provider uses the OpenAI chat-completions API."""
+        return self.LLM_PROVIDER in {"gemini", "openai"}
+
+    @property
     def llm_model_name(self) -> str:
         """Return the configured model for the selected provider."""
+        if self.LLM_PROVIDER == "gemini":
+            return self.GEMINI_MODEL or self.LLM_MODEL or "gemini-2.5-flash"
         if self.LLM_PROVIDER == "openai":
             return self.LLM_MODEL or "gpt-4o-mini"
         return self.LLM_MODEL or self.ANTHROPIC_MODEL
@@ -150,9 +169,12 @@ class Settings(BaseSettings):
                 if not getattr(self, name)
             ]
             if not self.llm_api_key:
-                missing.append(
-                    "LLM_API_KEY" if self.LLM_PROVIDER == "openai" else "ANTHROPIC_API_KEY"
-                )
+                required_key = {
+                    "anthropic": "ANTHROPIC_API_KEY",
+                    "openai": "LLM_API_KEY",
+                    "gemini": "GEMINI_API_KEY",
+                }[self.LLM_PROVIDER]
+                missing.append(required_key)
         if missing:
             raise ValueError(
                 f"{self.APP_ENV.capitalize()} configuration is missing required secrets: "

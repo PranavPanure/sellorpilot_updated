@@ -1,8 +1,8 @@
-"""Claude LLM Client Wrapper with Structured Output Helper.
+"""LLM client wrapper with provider-specific structured output helpers.
 
 Architectural Viva Notes:
-1. Pydantic-driven Schema Enforcement: Uses Claude's tool-use mechanism with the target
-   Pydantic model's JSON Schema to guarantee conformant structured JSON output.
+1. Pydantic-driven Schema Enforcement: Uses the selected provider's structured-output
+   mechanism to guarantee conformant JSON matching the target Pydantic model.
 2. Fail-closed production behavior: Deterministic responses are available only when tests
    explicitly enable mock mode. Production never disguises an unavailable LLM as a live answer.
 """
@@ -34,11 +34,11 @@ class LLMUnavailableError(RuntimeError):
 
 
 class ClaudeClient:
-    """Wrapper around Anthropic's Claude API supporting structured outputs."""
+    """Compatibility-named client for Anthropic and OpenAI-compatible providers."""
 
     def __init__(self, api_key: str | None = None, model: str | None = None):
         self.api_key = settings.llm_api_key if api_key is None else api_key
-        if settings.LLM_PROVIDER == "openai":
+        if settings.llm_uses_openai_compatible_api:
             self.model = (
                 model if model and "claude" not in model.lower() else settings.llm_model_name
             )
@@ -49,11 +49,11 @@ class ClaudeClient:
 
         if self.api_key:
             try:
-                if settings.LLM_PROVIDER == "openai":
+                if settings.llm_uses_openai_compatible_api:
                     import httpx
 
                     self._client = httpx.Client(
-                        base_url=settings.LLM_BASE_URL,
+                        base_url=settings.llm_base_url,
                         headers={"Authorization": f"Bearer {self.api_key}"},
                         timeout=settings.ANTHROPIC_TIMEOUT_SECONDS,
                     )
@@ -66,7 +66,7 @@ class ClaudeClient:
                         max_retries=settings.ANTHROPIC_MAX_RETRIES,
                     )
             except ImportError:
-                package = "httpx" if settings.LLM_PROVIDER == "openai" else "anthropic"
+                package = "httpx" if settings.llm_uses_openai_compatible_api else "anthropic"
                 self.last_error = f"The {package} package is not installed."
                 logger.warning("%s package not installed; live LLM calls are unavailable.", package)
 
@@ -82,10 +82,15 @@ class ClaudeClient:
                 self.last_error = f"{settings.LLM_PROVIDER} API key is not configured."
             if settings.APP_ENV == "production" or not settings.USE_MOCKS:
                 raise LLMUnavailableError(self.last_error)
-            return {"ok": False, "model": self.model, "error": self.last_error}
+            return {
+                "ok": False,
+                "provider": settings.LLM_PROVIDER,
+                "model": self.model,
+                "error": self.last_error,
+            }
         started = time.perf_counter()
         try:
-            if settings.LLM_PROVIDER == "openai":
+            if settings.llm_uses_openai_compatible_api:
                 response = self._chat_completion([{"role": "user", "content": "Reply with OK."}])
                 choices = response.get("choices") or []
                 message = choices[0].get("message", {}) if choices else {}
@@ -100,7 +105,12 @@ class ClaudeClient:
                     agent_name="health",
                 )
                 self.last_error = None
-                return {"ok": bool(text), "model": self.model, "response": text[:80]}
+                return {
+                    "ok": bool(text),
+                    "provider": settings.LLM_PROVIDER,
+                    "model": self.model,
+                    "response": text[:80],
+                }
             response = self._client.messages.create(
                 model=self.model,
                 max_tokens=16,
@@ -124,18 +134,28 @@ class ClaudeClient:
                 agent_name="health",
             )
             self.last_error = None
-            return {"ok": bool(text), "model": self.model, "response": text[:80]}
+            return {
+                "ok": bool(text),
+                "provider": settings.LLM_PROVIDER,
+                "model": self.model,
+                "response": text[:80],
+            }
         except Exception as exc:
             self._record_call(None, started, 0, 0, "failed", agent_name="health")
             self.last_error = f"{type(exc).__name__}: {exc}"
-            logger.error("Claude connection check failed: %s", self.last_error)
-            if settings.LLM_PROVIDER == "openai" and (
+            logger.error("LLM provider connection check failed: %s", self.last_error)
+            if settings.llm_uses_openai_compatible_api and (
                 settings.APP_ENV == "production" or not settings.USE_MOCKS
             ):
                 raise LLMUnavailableError(
                     "The live language model connection check failed."
                 ) from exc
-            return {"ok": False, "model": self.model, "error": self.last_error}
+            return {
+                "ok": False,
+                "provider": settings.LLM_PROVIDER,
+                "model": self.model,
+                "error": self.last_error,
+            }
 
     def generate_structured_output(
         self,
@@ -150,11 +170,11 @@ class ClaudeClient:
                 self.last_error = f"{settings.LLM_PROVIDER} API key is not configured; using deterministic fallback."
             if settings.APP_ENV == "production" or not settings.USE_MOCKS:
                 raise LLMUnavailableError(
-                    self.last_error or "Anthropic client could not be initialized."
+                    self.last_error or "LLM provider client could not be initialized."
                 )
             return self._mock_structured_output(prompt, response_model)
 
-        if settings.LLM_PROVIDER == "openai":
+        if settings.llm_uses_openai_compatible_api:
             return self._generate_openai(prompt, response_model, system_prompt, image_path)
 
         started = time.perf_counter()

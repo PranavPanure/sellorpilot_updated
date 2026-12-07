@@ -4,6 +4,7 @@ When deploying or rotating credentials, rotate the following secrets systematica
 
 | Secret | Service / Usage | How to Rotate |
 | :--- | :--- | :--- |
+| `GEMINI_API_KEY` | Default Gemini LLM API access | Create a replacement key in Google AI Studio, update the local environment or secret manager, and revoke the previous key. |
 | `ANTHROPIC_API_KEY` | Claude LLM API access | Generate a new key in the Anthropic Console (`console.anthropic.com`), update environment, and revoke the previous key. |
 | `META_APP_SECRET` | Instagram / WhatsApp webhook HMAC-SHA256 signature verification | Reset the App Secret in Meta App Dashboard > App Settings > Basic. Update `META_APP_SECRET` and restart services. |
 | `META_WEBHOOK_VERIFY_TOKEN` | Meta Webhook hub challenge handshake | Generate a fresh token (`secrets.token_urlsafe(32)`), update `META_WEBHOOK_VERIFY_TOKEN`, and verify webhook in Meta dashboard. |

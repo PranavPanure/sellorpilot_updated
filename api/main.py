@@ -164,9 +164,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             asyncio.create_task(webhook_worker_loop(app)),
         ]
     logger.info(
-        "SellerPilot started (mocks=%s, LLM configured=%s, model=%s).",
+        "SellerPilot started (mocks=%s, LLM configured=%s, provider=%s, model=%s).",
         settings.USE_MOCKS,
         bool(settings.llm_api_key),
+        settings.LLM_PROVIDER,
         settings.llm_model_name,
     )
     try:
@@ -316,6 +317,7 @@ def health_check() -> dict:
         or engine.dialect.name == "postgresql",
         "database_healthy": database_ok,
         "llm_configured": bool(settings.llm_api_key),
+        "llm_provider": settings.LLM_PROVIDER,
         "llm_model": settings.llm_model_name,
         "integrations": {
             "meta_webhooks": meta_cloud.webhook_configured,
@@ -372,6 +374,8 @@ def readiness_check() -> dict:
     result = {
         "ready": ready,
         "environment": settings.APP_ENV,
+        "llm_provider": settings.LLM_PROVIDER,
+        "llm_model": settings.llm_model_name,
         "checks": checks,
         "warnings": warnings,
     }
@@ -382,7 +386,7 @@ def readiness_check() -> dict:
 
 @app.post("/llm/check", tags=["system"])
 def check_llm(_seller: None = Depends(require_seller_access)) -> dict:
-    """Explicit live Claude connectivity check; initiated by a seller, never at startup."""
+    """Explicit live configured-provider check; initiated by a seller, never at startup."""
     try:
         return claude_client.check_connection()
     except LLMUnavailableError as exc:

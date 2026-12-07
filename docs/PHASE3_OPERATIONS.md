@@ -28,9 +28,9 @@ Set `SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD`, and `SHIPROCKET_PICKUP_LOCATION`.
 
 For email, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `SELLER_ALERT_EMAIL`. Use an SMTP credential dedicated to transactional notifications. For optional WhatsApp notifications, set `SELLER_WHATSAPP_NUMBER` and configure the approved template described above. The attention queue is available in the authenticated seller workspace; its links include the conversation ID so an assigned seller can open the conversation directly.
 
-## Claude and usage accounting
+## LLM provider and usage accounting
 
-Set `ANTHROPIC_API_KEY` for live Claude calls. `COMMERCE_LLM_MODEL` and `CONTENT_LLM_MODEL` select the model per agent; `ANTHROPIC_MAX_RETRIES` controls SDK retry attempts. LLM call records include model, elapsed time, token usage, outcome, tenant, and an estimated cost. Set `LLM_INPUT_COST_PER_MILLION` and `LLM_OUTPUT_COST_PER_MILLION` to the current provider rates for the selected models; zero means cost accounting is disabled until configured. Review and update rates as provider pricing changes.
+Gemini is the default live provider; set `GEMINI_API_KEY` and optionally `GEMINI_MODEL`. To explicitly use Anthropic, set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`; `ANTHROPIC_MAX_RETRIES` controls SDK retry attempts. `COMMERCE_LLM_MODEL` and `CONTENT_LLM_MODEL` select the model per agent when they are compatible with the selected provider. LLM call records include model, elapsed time, token usage, outcome, tenant, and an estimated cost. Set `LLM_INPUT_COST_PER_MILLION` and `LLM_OUTPUT_COST_PER_MILLION` to the current provider rates for the selected models; zero means cost accounting is disabled until configured. Review and update rates as provider pricing changes.
 
 ## Production checklist
 

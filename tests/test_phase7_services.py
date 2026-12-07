@@ -199,6 +199,7 @@ def test_claude_structured_text_fixture_and_fail_closed_paths(monkeypatch):
     from core.llm import ClaudeClient, LLMUnavailableError
     from core.schemas import CommerceDecision
 
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
     monkeypatch.setattr(settings, "APP_ENV", "development")
     monkeypatch.setattr(settings, "USE_MOCKS", True)
     client = ClaudeClient(api_key="test")

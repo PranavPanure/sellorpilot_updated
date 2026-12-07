@@ -90,14 +90,15 @@ async function loadConnections() {
     $$('.social-post-meta b').forEach(element => element.textContent = health.store_name || 'Your brand');
     const integrations = health.integrations || {};
     const llmConfigured = Boolean(health.llm_configured);
+    const llmProvider = ({ gemini: 'Gemini', anthropic: 'Anthropic', openai: 'OpenAI-compatible' })[health.llm_provider] || 'AI provider';
     $('#llm-pill').innerHTML = `<i></i> AI ${llmConfigured ? 'key configured · test connection' : 'not connected'}`;
     $('#integration-status').innerHTML = [
-      ['Claude AI', llmConfigured], ['Instagram', Boolean(integrations.meta_instagram)],
+      [`${llmProvider} AI`, llmConfigured], ['Instagram', Boolean(integrations.meta_instagram)],
       ['WhatsApp', Boolean(integrations.meta_whatsapp)], ['Telegram', Boolean(integrations.telegram)],
       ['Razorpay', Boolean(integrations.razorpay)], ['Shiprocket', Boolean(integrations.shiprocket)],
     ].map(([label, configured]) => `<div><i class="integration-dot ${configured ? 'ready' : ''}"></i>${label}<span>${configured ? 'Configured' : 'Not configured'}</span></div>`).join('');
-    setServiceStatus('#commerce-agent-status', llmConfigured, llmConfigured ? 'Claude key is configured; use Test live AI to verify access' : 'Add an Anthropic API key to enable live responses');
-    setServiceStatus('#content-agent-status', llmConfigured, llmConfigured ? 'Claude key is configured; use Test live AI to verify access' : 'Add an Anthropic API key to enable live content');
+    setServiceStatus('#commerce-agent-status', llmConfigured, llmConfigured ? `${llmProvider} key is configured; use Test live AI to verify access` : `Add the ${llmProvider} API key to enable live responses`);
+    setServiceStatus('#content-agent-status', llmConfigured, llmConfigured ? `${llmProvider} key is configured; use Test live AI to verify access` : `Add the ${llmProvider} API key to enable live content`);
     setServiceStatus('#inventory-agent-status', Boolean(health.database_healthy && !health.mocks_enabled), 'Inventory reads from the configured database');
     $('#orchestrator-status').textContent = health.database_healthy ? 'Database connected' : 'Database unavailable';
   } catch {
@@ -660,7 +661,7 @@ async function createProduct(event) {
 }
 async function checkLLM(button) {
   button.disabled = true; button.textContent = 'Checking live model…';
-  try { const result = await api('/llm/check',{method:'POST'}); toast(result.ok ? `Live model responded (${result.model}).` : `AI check failed: ${result.error || 'No response'}`); }
+  try { const result = await api('/llm/check',{method:'POST'}); toast(result.ok ? `${result.provider || 'AI provider'} responded (${result.model}).` : `AI check failed: ${result.error || 'No response'}`); }
   catch(error) { toast(error.message); }
   finally { button.disabled = false; button.innerHTML = 'Test live AI ↗'; await loadConnections(); }
 }

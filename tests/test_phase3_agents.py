@@ -376,6 +376,7 @@ def test_llm_usage_is_logged_with_tokens_latency_model_and_cost(tmp_path, monkey
     from core.llm import ClaudeClient
     from db.agent_models import LLMCallORM
 
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
     engine = create_engine(f"sqlite:///{tmp_path / 'llm-observability.sqlite'}")
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)

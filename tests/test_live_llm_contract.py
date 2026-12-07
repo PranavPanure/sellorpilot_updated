@@ -47,6 +47,11 @@ class FakeAnthropic:
         self.messages = messages
 
 
+@pytest.fixture(autouse=True)
+def use_anthropic_provider_for_contract_tests(monkeypatch):
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
+
+
 def live_client(messages):
     client = ClaudeClient(api_key="test-key")
     client._client = FakeAnthropic(messages)
