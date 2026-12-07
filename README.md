@@ -77,11 +77,14 @@ Key areas to explore in the workspace:
 - Merchant profile, currency, checkout URL, provider credentials and brand voice samples are stored per tenant through `/tenant/settings` and encrypted with `TENANT_ENCRYPTION_KEY`.
 - Platform-level configuration such as Anthropic key, Meta app secret / webhook verification token, storage provider, and encryption keys remains in the environment.
 - Products accept open-text category and product attributes; SellerPilot does not constrain the catalog to jewelry or another vertical.
+- Choose `LLM_PROVIDER=anthropic` or `LLM_PROVIDER=openai`; configure `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` for the selected provider. Free OpenAI-compatible provider presets and privacy caveats are in [docs/FREE_SETUP.md](docs/FREE_SETUP.md).
+- `AGENT_MODE=classic` is the default. `AGENT_MODE=tools` opts into bounded, validated catalog/order tools; orders still require the existing checkout flow.
+- `TELEGRAM_ASYNC_PROCESSING=true` queues webhook work for the worker. Set it to `false` only for inline processing and local debugging.
 
 ## Production setup
 
 1. Set `APP_ENV=production`, `USE_MOCKS=false`, `DEBUG=false`, a production PostgreSQL URL, platform admin token and strong Fernet keys.
-2. Configure Claude, Meta app-level webhook credentials, and S3/R2 in platform secrets. Configure each merchant's Meta access token, Razorpay keys and Shiprocket credentials in encrypted tenant settings.
+2. Configure the selected LLM provider (`LLM_PROVIDER`, `LLM_API_KEY`, and, for OpenAI-compatible APIs, `LLM_BASE_URL` and `LLM_MODEL`), Meta app-level webhook credentials, and S3/R2 in platform secrets. Configure each merchant's Meta access token, Razorpay keys and Shiprocket credentials in encrypted tenant settings.
 3. Deploy behind HTTPS. Configure Meta's callback at `https://YOUR_HOST/webhooks/meta`; configure each Razorpay webhook at `https://YOUR_HOST/webhooks/razorpay?tenant_id=TENANT_ID`.
 4. Set the Shiprocket pickup location and confirm customer address data is available through the connected checkout/order flow.
 5. Install the pinned runtime dependencies, then confirm `/health/ready` returns HTTP 200 and complete provider sandbox transactions before switching accounts to live mode. Production readiness requires PostgreSQL, encryption, live LLM, configured tenant providers, object storage, seller auth and disabled mocks.
@@ -98,8 +101,8 @@ docker compose up --build -d
 
 ## Agent and orchestration behavior
 
-- **Commerce agent:** Uses Claude to classify the latest customer request. Product facts, price and stock are resolved from the live catalog service. Unrelated or ambiguous requests are declined or clarified; orders are never described as placed until the order service confirms them.
-- **Content agent:** Uses structured Claude output grounded in a specific catalog item, optional image, configured merchant identity and optional merchant-owned brand samples. A missing or failed live LLM request is an error in production; the app does not substitute a generated demo caption.
+- **Commerce agent:** Uses the configured LLM provider to classify the latest customer request. Product facts, price and stock are resolved from the live catalog service. Unrelated or ambiguous requests are declined or clarified; orders are never described as placed until the order service confirms them.
+- **Content agent:** Uses structured output from the configured LLM provider grounded in a specific catalog item, optional image, configured merchant identity and optional merchant-owned brand samples. A missing or failed live LLM request is an error in production; the app does not substitute a generated demo caption.
 - **Inventory agent:** Handles low-stock events from the configured inventory service.
 - **Orchestrator:** Routes message, content and inventory events to the corresponding agent. Content generation requires a product that exists in the merchant catalog; it does not substitute a sample product.
 - **Human review:** Low-confidence, support and sensitive requests are marked for seller attention.
@@ -108,7 +111,7 @@ When a customer asks to order in a social conversation, SellerPilot checks produ
 
 ## Live integrations
 
-- **Claude:** `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`. Use the workspace's **Test live AI** action to make an explicit connection check.
+- **LLM:** Configure `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL`; Anthropic remains the default provider. Use the workspace's **Test live AI** action to make an explicit connection check.
 - **Meta Cloud APIs:** Keep `META_APP_SECRET` and `META_WEBHOOK_VERIFY_TOKEN` at platform level. Save each tenant's access token, WhatsApp phone-number ID, Instagram page ID and graph API version through encrypted tenant settings. Eligibility, permissions, subscriptions and message policies are controlled by Meta.
 - **Razorpay:** Save each tenant's key ID, key secret and webhook secret through encrypted tenant settings. The server creates provider orders from catalog prices, verifies checkout signatures and confirms captured status.
 - **Shiprocket:** Save each tenant's API email, password and pickup location through encrypted tenant settings. Use the API user credentials generated in Shiprocket's API settings, not a personal account password. The seller workspace can create a shipment for a paid order, assign an AWB, request a label, schedule pickup and refresh tracking.
@@ -118,6 +121,8 @@ Readiness checks confirm configuration only; they do not prove that external acc
 ## Useful endpoints
 
 - `GET /health` and `GET /health/ready` — liveness and production configuration checks.
+- `GET /llm/status` — selected provider/model configuration and recent LLM health.
+- `POST /channels/telegram/seller-link` — create a ten-minute `/link CODE` command to pair a seller's private chat for Telegram alerts.
 - `GET /inventory`, `POST /inventory/products`, `PATCH /inventory/products/{id}`, and `DELETE /inventory/products/{id}` — catalog and inventory. Product deletion archives the listing so order history remains intact. Use `PATCH /inventory/products/{id}/posted-on-instagram` to update channel posting status.
 - `POST /chat/message` — ingest a website/social message into the orchestrated agent workflow.
 - `GET /webhooks/meta` and `POST /webhooks/meta` — Meta webhook handshake and inbound events.

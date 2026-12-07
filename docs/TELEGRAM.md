@@ -6,7 +6,18 @@ SellerPilot AI supports multi-tenant Telegram Bot channels, giving D2C merchants
 
 ## Connect Telegram in 5 minutes
 
-Setting up your Telegram store bot takes less than five minutes and requires no server configuration.
+Setting up your Telegram store bot takes less than five minutes. Telegram requires a publicly reachable HTTPS webhook URL; localhost and plain HTTP URLs are rejected.
+
+### Public HTTPS during local development
+
+For local development, expose the API with a tunnel and set `API_BASE_URL` to the tunnel's public HTTPS origin before connecting the bot:
+
+```powershell
+ngrok http 8000
+# Or: cloudflared tunnel --url http://localhost:8000
+```
+
+Keep the tunnel running while testing and use the exact `https://...` URL it provides. For production, point `API_BASE_URL` at the deployed HTTPS origin.
 
 ### Step 1: Create your bot with BotFather
 1. Open Telegram and search for [`@BotFather`](https://t.me/BotFather).
@@ -54,6 +65,15 @@ When a customer taps this link:
 - The seller can toggle **Take Over** to pause automated bot replies, add internal notes, and write replies.
 - Seller replies sent from the inbox are delivered directly to the customer through the same Telegram bot.
 
+### Step 6: Link seller alert notifications
+
+1. Connect the Telegram bot and open a **private** chat with it from the seller's Telegram account.
+2. As a workspace owner, call `POST /channels/telegram/seller-link` with the seller authorization headers shown above.
+3. Send the returned one-time `/link CODE` command to the bot within ten minutes. The code is stored only as a hash and is removed after successful pairing.
+4. Seller alerts are sent to that private chat using the tenant's bot. To change the linked chat, generate a new code and pair it from the new account.
+
+Telegram is a no-cost seller notification path. Email is optional: configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SELLER_ALERT_EMAIL` in encrypted tenant settings. Gmail requires an app password when two-step verification is enabled; Brevo also offers SMTP relay plans. Protect these credentials as secrets. Delivery through any configured channel is sufficient; failed notifications are retried by the persisted worker queue.
+
 ---
 
 ## Security & Architecture Guardrails
@@ -70,3 +90,13 @@ When a customer taps this link:
    - Outbound requests honor Telegram's 429 `retry_after` parameters with exponential backoff.
 6. **Encrypted Customer IDs**:
    - The Telegram `chat_id` is treated as PII and encrypted in SQLite/Postgres using `EncryptedPII`.
+7. **Webhook diagnostics**:
+   - `GET /channels/telegram/status` calls Telegram's `getWebhookInfo` and returns the registered `url`, `pending_update_count`, and `last_error_message`.
+   - If the URL is missing or stale, verify `API_BASE_URL` is public HTTPS and use the owner-only `POST /channels/telegram/reconnect` endpoint to register it again.
+   - Telegram webhook errors are also available directly from Bot API `getWebhookInfo`; never paste the bot token into public logs or support messages.
+
+## Agent and processing settings
+
+- `AGENT_MODE=classic` keeps the standard router. `AGENT_MODE=tools` enables a bounded sequence of validated catalog, inventory, checkout, tracking, escalation, and reply tools.
+- `TELEGRAM_ASYNC_PROCESSING=true` (default) queues verified updates for a worker. Inline processing can be enabled with `false` for development diagnostics.
+- Free LLM provider presets and data-handling cautions are documented in [FREE_SETUP.md](FREE_SETUP.md).

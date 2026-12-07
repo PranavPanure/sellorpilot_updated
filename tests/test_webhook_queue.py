@@ -1,26 +1,43 @@
 """Tests for Redis-backed webhook queue, exponential backoff retries, DLQ, and admin replay tool."""
+
 from __future__ import annotations
 
 import json
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from api.main import app
 from api.webhook_worker import process_webhook_job, run_webhook_batch
 from core.config import settings
-from core.queue import WebhookJob, webhook_queue
+from core.queue import RedisQueueUnavailableError, RedisWebhookQueue, WebhookJob, webhook_queue
 
 
 @pytest.fixture(autouse=True)
-def reset_queue():
+def reset_queue(monkeypatch, tmp_path):
     """Ensure queue and DLQ are empty before and after each test."""
+    import db.agent_models  # noqa: F401
+    import db.conversation_models  # noqa: F401
+    import db.inventory_models  # noqa: F401
+    import db.tenant_models  # noqa: F401
+    from db.base import Base
+
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'queue-tests.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr("db.base.SessionLocal", sessionmaker(bind=engine, expire_on_commit=False))
     webhook_queue.reset_for_tests()
     yield
     webhook_queue.reset_for_tests()
+    engine.dispose()
 
 
 @pytest.fixture
@@ -59,6 +76,23 @@ def test_enqueue_and_dequeue_basic():
     assert dequeued.event_type == "shopify_webhook"
     assert dequeued.tenant_id == "tenant-queue-1"
     assert dequeued.payload == {"product": {"id": 123, "title": "Silk Scarf"}}
+
+
+def test_production_queue_refuses_in_memory_fallback(monkeypatch):
+    class UnavailableRedis:
+        def ping(self):
+            raise ConnectionError("Redis unavailable")
+
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "USE_MOCKS", False)
+    monkeypatch.setitem(
+        sys.modules,
+        "redis",
+        SimpleNamespace(Redis=SimpleNamespace(from_url=lambda *args, **kwargs: UnavailableRedis())),
+    )
+    queue = RedisWebhookQueue()
+    with pytest.raises(RedisQueueUnavailableError, match="in-memory jobs are not shared"):
+        queue.enqueue(WebhookJob(event_type="meta_webhook"))
 
 
 def test_retries_with_backoff_and_delayed_queue():
@@ -101,13 +135,14 @@ def test_retries_with_backoff_and_delayed_queue():
 def test_sentry_alert_on_dlq_exhaustion(monkeypatch):
     """When a job exhausts max retries, a Sentry event is captured with dlq_exhausted tag."""
     import sentry_sdk
+
     captured_messages = []
 
     monkeypatch.setattr(sentry_sdk, "is_initialized", lambda: True)
     monkeypatch.setattr(
         sentry_sdk,
         "capture_message",
-        lambda msg, level=None: captured_messages.append({"message": msg, "level": level})
+        lambda msg, level=None: captured_messages.append({"message": msg, "level": level}),
     )
 
     job = WebhookJob(
@@ -125,8 +160,12 @@ def test_sentry_alert_on_dlq_exhaustion(monkeypatch):
 def test_admin_api_queue_status_and_dlq(client, admin_headers):
     """Admin endpoints allow monitoring queue stats, listing DLQ, and inspecting single job."""
     # Seed 2 failed jobs to DLQ
-    job1 = WebhookJob(job_id="dlq-job-1", event_type="shopify_webhook", tenant_id="t1", max_retries=1)
-    job2 = WebhookJob(job_id="dlq-job-2", event_type="woocommerce_webhook", tenant_id="t2", max_retries=1)
+    job1 = WebhookJob(
+        job_id="dlq-job-1", event_type="shopify_webhook", tenant_id="t1", max_retries=1
+    )
+    job2 = WebhookJob(
+        job_id="dlq-job-2", event_type="woocommerce_webhook", tenant_id="t2", max_retries=1
+    )
     webhook_queue.retry(job1, error="Error 1")
     webhook_queue.retry(job2, error="Error 2")
 
@@ -155,14 +194,20 @@ def test_admin_api_queue_status_and_dlq(client, admin_headers):
 
 def test_admin_api_dlq_replay_single_and_all(client, admin_headers):
     """Admin replay endpoint can replay a specific job or all dead-lettered jobs."""
-    job1 = WebhookJob(job_id="replay-1", event_type="shopify_webhook", tenant_id="t1", max_retries=1)
-    job2 = WebhookJob(job_id="replay-2", event_type="woocommerce_webhook", tenant_id="t2", max_retries=1)
+    job1 = WebhookJob(
+        job_id="replay-1", event_type="shopify_webhook", tenant_id="t1", max_retries=1
+    )
+    job2 = WebhookJob(
+        job_id="replay-2", event_type="woocommerce_webhook", tenant_id="t2", max_retries=1
+    )
     webhook_queue.retry(job1, error="Err1")
     webhook_queue.retry(job2, error="Err2")
     assert webhook_queue.get_stats()["dlq"] == 2
 
     # 1. Replay single job
-    res1 = client.post("/admin/queue/dlq/replay", json={"job_id": "replay-1"}, headers=admin_headers)
+    res1 = client.post(
+        "/admin/queue/dlq/replay", json={"job_id": "replay-1"}, headers=admin_headers
+    )
     assert res1.status_code == 200
     assert res1.json()["replayed"] == 1
     assert webhook_queue.get_stats()["dlq"] == 1
@@ -195,7 +240,9 @@ def test_cli_admin_replay_tool(monkeypatch, capsys):
     from scripts import replay_dlq
 
     # Seed 1 failed job
-    job = WebhookJob(job_id="cli-job-123", event_type="shopify_webhook", tenant_id="cli-tenant", max_retries=1)
+    job = WebhookJob(
+        job_id="cli-job-123", event_type="shopify_webhook", tenant_id="cli-tenant", max_retries=1
+    )
     webhook_queue.retry(job, error="CLITestError")
 
     # 1. --status

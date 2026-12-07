@@ -1,4 +1,5 @@
 """Standalone process for persisted async work and periodic agents."""
+
 import asyncio
 import logging
 from types import SimpleNamespace
@@ -21,10 +22,16 @@ async def run() -> None:
         settings.validate_production()
         if engine.dialect.name != "postgresql":
             raise RuntimeError(f"{settings.APP_ENV.capitalize()} worker requires PostgreSQL.")
-    init_db()
+    await asyncio.to_thread(init_db)
     inventory = MockInventoryService() if settings.USE_MOCKS else SQLiteInventoryService()
-    app = SimpleNamespace(state=SimpleNamespace(orchestrator=SellerPilotOrchestrator(
-        inventory=inventory, content=ContentAgent())))
+    content = ContentAgent()
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            inventory_service=inventory,
+            content_service=content,
+            orchestrator=SellerPilotOrchestrator(inventory=inventory, content=content),
+        )
+    )
     await asyncio.gather(
         outbox_worker(app),
         agent_scheduler(app),

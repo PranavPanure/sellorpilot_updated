@@ -83,7 +83,13 @@ class WooCommerceClient:
                 return json.load(f)
 
         if not self.consumer_key or settings.USE_MOCKS:
-            fallback = Path(__file__).resolve().parent.parent.parent / "tests" / "fixtures" / "woocommerce" / "products.json"
+            fallback = (
+                Path(__file__).resolve().parent.parent.parent
+                / "tests"
+                / "fixtures"
+                / "woocommerce"
+                / "products.json"
+            )
             if fallback.exists():
                 with open(fallback, "r", encoding="utf-8") as f:
                     return json.load(f)
@@ -107,7 +113,13 @@ class WooCommerceClient:
                 return json.load(f)
 
         if not self.consumer_key or settings.USE_MOCKS:
-            fallback = Path(__file__).resolve().parent.parent.parent / "tests" / "fixtures" / "woocommerce" / fixture_file
+            fallback = (
+                Path(__file__).resolve().parent.parent.parent
+                / "tests"
+                / "fixtures"
+                / "woocommerce"
+                / fixture_file
+            )
             if fallback.exists():
                 with open(fallback, "r", encoding="utf-8") as f:
                     return json.load(f)
@@ -126,11 +138,19 @@ class WooCommerceClient:
     def create_order(self, order_payload: dict[str, Any]) -> dict[str, Any]:
         """Create order in WooCommerce via POST /wp-json/wc/v3/orders."""
         if self.fixtures_dir and (self.fixtures_dir / "order_created_response.json").exists():
-            with open(self.fixtures_dir / "order_created_response.json", "r", encoding="utf-8") as f:
+            with open(
+                self.fixtures_dir / "order_created_response.json", "r", encoding="utf-8"
+            ) as f:
                 return json.load(f)
 
         if not self.consumer_key or settings.USE_MOCKS:
-            fallback = Path(__file__).resolve().parent.parent.parent / "tests" / "fixtures" / "woocommerce" / "order_created_response.json"
+            fallback = (
+                Path(__file__).resolve().parent.parent.parent
+                / "tests"
+                / "fixtures"
+                / "woocommerce"
+                / "order_created_response.json"
+            )
             if fallback.exists():
                 with open(fallback, "r", encoding="utf-8") as f:
                     return json.load(f)
@@ -162,7 +182,9 @@ class WooCommerceInventoryService(InventoryService):
     ):
         self.tenant_id = tenant_id
         self.session_factory = session_factory or SessionLocal
-        self.client = client or WooCommerceClient(store_url="https://example.com", consumer_key="", consumer_secret="")
+        self.client = client or WooCommerceClient(
+            store_url="https://example.com", consumer_key="", consumer_secret=""
+        )
 
     def get_stock(
         self,
@@ -174,7 +196,9 @@ class WooCommerceInventoryService(InventoryService):
     ) -> StockStatus | None:
         """Fetch stock status for a WooCommerce product or variant from synced DB."""
         with self.session_factory() as db:
-            item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).first()
+            item = (
+                db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).first()
+            )
             posted = item.posted_on_instagram if item else False
 
             if variant_id or size or color:
@@ -313,7 +337,11 @@ class WooCommerceInventoryService(InventoryService):
 
         with self.session_factory() as db:
             if variant_id or size or color:
-                q = db.query(ProductVariantORM).filter(ProductVariantORM.product_id == product_id).with_for_update()
+                q = (
+                    db.query(ProductVariantORM)
+                    .filter(ProductVariantORM.product_id == product_id)
+                    .with_for_update()
+                )
                 if variant_id:
                     q = q.filter(
                         or_(
@@ -348,7 +376,12 @@ class WooCommerceInventoryService(InventoryService):
                 variant.quantity -= qty
                 variant.updated_at = utcnow()
 
-                item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).with_for_update().first()
+                item = (
+                    db.query(InventoryItemORM)
+                    .filter(InventoryItemORM.product_id == product_id)
+                    .with_for_update()
+                    .first()
+                )
                 if item and item.quantity >= qty:
                     item.quantity -= qty
                     item.updated_at = utcnow()
@@ -367,9 +400,13 @@ class WooCommerceInventoryService(InventoryService):
                 product = db.query(ProductORM).filter(ProductORM.id == product_id).first()
                 product_name = product.name if product else product_id
                 if variant.quantity == 0 and item and item.posted_on_instagram:
-                    existing = db.query(InventoryAlertORM).filter_by(
-                        product_id=product_id, type="posted_but_out_of_stock", resolved=False
-                    ).first()
+                    existing = (
+                        db.query(InventoryAlertORM)
+                        .filter_by(
+                            product_id=product_id, type="posted_but_out_of_stock", resolved=False
+                        )
+                        .first()
+                    )
                     if not existing:
                         alert = InventoryAlertORM(
                             product_id=product_id,
@@ -381,9 +418,11 @@ class WooCommerceInventoryService(InventoryService):
                         db.add(alert)
                         _queue_inventory_alert(db, alert)
                 elif 0 < variant.quantity <= variant.low_stock_threshold:
-                    existing = db.query(InventoryAlertORM).filter_by(
-                        product_id=product_id, type="low_stock", resolved=False
-                    ).first()
+                    existing = (
+                        db.query(InventoryAlertORM)
+                        .filter_by(product_id=product_id, type="low_stock", resolved=False)
+                        .first()
+                    )
                     if not existing:
                         alert = InventoryAlertORM(
                             product_id=product_id,
@@ -398,7 +437,12 @@ class WooCommerceInventoryService(InventoryService):
                 db.commit()
                 return True
 
-            item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).with_for_update().first()
+            item = (
+                db.query(InventoryItemORM)
+                .filter(InventoryItemORM.product_id == product_id)
+                .with_for_update()
+                .first()
+            )
             if not item:
                 return False
 
@@ -423,7 +467,9 @@ class WooCommerceInventoryService(InventoryService):
                 db.commit()
                 return False
 
-            new_quantity = db.execute(select(InventoryItemORM.quantity).where(InventoryItemORM.product_id == product_id)).scalar_one()
+            new_quantity = db.execute(
+                select(InventoryItemORM.quantity).where(InventoryItemORM.product_id == product_id)
+            ).scalar_one()
             db.add(
                 InventoryAuditORM(
                     product_id=product_id,
@@ -438,7 +484,13 @@ class WooCommerceInventoryService(InventoryService):
             product_name = product.name if product else product_id
 
             if new_quantity == 0 and item.posted_on_instagram:
-                existing = db.query(InventoryAlertORM).filter_by(product_id=product_id, type="posted_but_out_of_stock", resolved=False).first()
+                existing = (
+                    db.query(InventoryAlertORM)
+                    .filter_by(
+                        product_id=product_id, type="posted_but_out_of_stock", resolved=False
+                    )
+                    .first()
+                )
                 if not existing:
                     alert = InventoryAlertORM(
                         product_id=product_id,
@@ -450,7 +502,11 @@ class WooCommerceInventoryService(InventoryService):
                     db.add(alert)
                     _queue_inventory_alert(db, alert)
             elif 0 < new_quantity <= item.low_stock_threshold:
-                existing = db.query(InventoryAlertORM).filter_by(product_id=product_id, type="low_stock", resolved=False).first()
+                existing = (
+                    db.query(InventoryAlertORM)
+                    .filter_by(product_id=product_id, type="low_stock", resolved=False)
+                    .first()
+                )
                 if not existing:
                     alert = InventoryAlertORM(
                         product_id=product_id,
@@ -477,7 +533,9 @@ class WooCommerceInventoryService(InventoryService):
             return [
                 InventoryAlert(
                     product_id=a.product_id,
-                    type=a.type if a.type in ("low_stock", "oversold", "posted_but_out_of_stock") else "low_stock",  # type: ignore
+                    type=a.type
+                    if a.type in ("low_stock", "oversold", "posted_but_out_of_stock")
+                    else "low_stock",  # type: ignore
                     message=a.message,
                     created_at=a.created_at,
                     resolved_at=a.resolved_at,
@@ -519,7 +577,11 @@ class WooCommerceInventoryService(InventoryService):
                 variant.quantity = new_qty
                 variant.updated_at = utcnow()
 
-                item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).first()
+                item = (
+                    db.query(InventoryItemORM)
+                    .filter(InventoryItemORM.product_id == product_id)
+                    .first()
+                )
                 if item:
                     item.quantity = max(0, item.quantity + quantity_delta)
                     item.updated_at = utcnow()
@@ -547,7 +609,12 @@ class WooCommerceInventoryService(InventoryService):
                 )
                 return True, status, prev_qty, None
 
-            item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).with_for_update().first()
+            item = (
+                db.query(InventoryItemORM)
+                .filter(InventoryItemORM.product_id == product_id)
+                .with_for_update()
+                .first()
+            )
             if not item:
                 return False, None, 0, f"Product '{product_id}' not found."
 
@@ -558,13 +625,18 @@ class WooCommerceInventoryService(InventoryService):
 
             result = db.execute(
                 update(InventoryItemORM)
-                .where(InventoryItemORM.product_id == product_id, InventoryItemORM.quantity + quantity_delta >= 0)
+                .where(
+                    InventoryItemORM.product_id == product_id,
+                    InventoryItemORM.quantity + quantity_delta >= 0,
+                )
                 .values(quantity=InventoryItemORM.quantity + quantity_delta, updated_at=utcnow())
             )
             if result.rowcount != 1:
                 return False, None, prev_qty, "Stock changed concurrently."
 
-            new_quantity = db.execute(select(InventoryItemORM.quantity).where(InventoryItemORM.product_id == product_id)).scalar_one()
+            new_quantity = db.execute(
+                select(InventoryItemORM.quantity).where(InventoryItemORM.product_id == product_id)
+            ).scalar_one()
             db.add(
                 InventoryAuditORM(
                     product_id=product_id,
@@ -588,7 +660,12 @@ class WooCommerceInventoryService(InventoryService):
     def get_all_products_with_stock(self) -> list[dict[str, Any]]:
         """Fetch all synced products with stock details and alert status."""
         with self.session_factory() as db:
-            products = db.query(ProductORM).filter(ProductORM.is_active.is_(True)).order_by(ProductORM.id).all()
+            products = (
+                db.query(ProductORM)
+                .filter(ProductORM.is_active.is_(True))
+                .order_by(ProductORM.id)
+                .all()
+            )
             results = []
             for p in products:
                 item = p.inventory_item
@@ -607,24 +684,28 @@ class WooCommerceInventoryService(InventoryService):
                 elif qty == 0:
                     alert_status = "out_of_stock"
 
-                results.append({
-                    "product_id": p.id,
-                    "name": p.name,
-                    "price": p.price,
-                    "category": p.category,
-                    "material": p.material,
-                    "description": p.description,
-                    "sizes": p.sizes if isinstance(p.sizes, list) else [],
-                    "colors": p.colors if isinstance(p.colors, list) else [],
-                    "image_path": p.image_path,
-                    "image_url": p.image_path if (p.image_path and p.image_path.startswith("http")) else None,
-                    "quantity": qty,
-                    "in_stock": in_stock,
-                    "low_stock": low_stock,
-                    "posted_on_instagram": posted,
-                    "low_stock_threshold": threshold,
-                    "alert_status": alert_status,
-                })
+                results.append(
+                    {
+                        "product_id": p.id,
+                        "name": p.name,
+                        "price": p.price,
+                        "category": p.category,
+                        "material": p.material,
+                        "description": p.description,
+                        "sizes": p.sizes if isinstance(p.sizes, list) else [],
+                        "colors": p.colors if isinstance(p.colors, list) else [],
+                        "image_path": p.image_path,
+                        "image_url": p.image_path
+                        if (p.image_path and p.image_path.startswith("http"))
+                        else None,
+                        "quantity": qty,
+                        "in_stock": in_stock,
+                        "low_stock": low_stock,
+                        "posted_on_instagram": posted,
+                        "low_stock_threshold": threshold,
+                        "alert_status": alert_status,
+                    }
+                )
             return results
 
     def create_order(self, order_data: dict[str, Any]) -> dict[str, Any]:
@@ -693,6 +774,11 @@ class WooCommerceInventoryService(InventoryService):
                 price = float(wp.get("price") or 0.0)
                 sizes = []
                 colors = []
+                tags = [
+                    str(tag.get("name", "") if isinstance(tag, dict) else tag).strip()
+                    for tag in (wp.get("tags") or [])
+                    if str(tag.get("name", "") if isinstance(tag, dict) else tag).strip()
+                ]
                 for attr in wp.get("attributes", []):
                     name_low = attr.get("name", "").lower()
                     if "size" in name_low:
@@ -700,7 +786,7 @@ class WooCommerceInventoryService(InventoryService):
                     elif "color" in name_low:
                         colors = attr.get("options", [])
 
-                category = wp["categories"][0]["name"] if wp.get("categories") else "Jewelry"
+                category = wp["categories"][0]["name"] if wp.get("categories") else "General"
 
                 product = db.query(ProductORM).filter(ProductORM.id == product_id).first()
                 if not product:
@@ -709,10 +795,11 @@ class WooCommerceInventoryService(InventoryService):
                         name=wp["name"],
                         price=price,
                         category=category,
-                        material="Handcrafted",
+                        material="",
                         description=wp.get("description") or wp["name"],
                         sizes=sizes,
                         colors=colors,
+                        tags=tags,
                         external_platform="woocommerce",
                         external_id=str(wp["id"]),
                         is_active=(wp.get("status", "publish") == "publish"),
@@ -726,7 +813,8 @@ class WooCommerceInventoryService(InventoryService):
                     product.description = wp.get("description") or product.description
                     product.sizes = sizes
                     product.colors = colors
-                    product.is_active = (wp.get("status", "publish") == "publish")
+                    product.tags = tags
+                    product.is_active = wp.get("status", "publish") == "publish"
 
                 db.flush()
 
@@ -749,7 +837,9 @@ class WooCommerceInventoryService(InventoryService):
                             elif "color" in n_low:
                                 v_color = v_attr.get("option")
 
-                        variant = db.query(ProductVariantORM).filter(ProductVariantORM.id == v_id).first()
+                        variant = (
+                            db.query(ProductVariantORM).filter(ProductVariantORM.id == v_id).first()
+                        )
                         if not variant:
                             variant = ProductVariantORM(
                                 id=v_id,
@@ -775,7 +865,11 @@ class WooCommerceInventoryService(InventoryService):
                         synced_variants += 1
                     total_qty = var_total
 
-                inv_item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).first()
+                inv_item = (
+                    db.query(InventoryItemORM)
+                    .filter(InventoryItemORM.product_id == product_id)
+                    .first()
+                )
                 if not inv_item:
                     inv_item = InventoryItemORM(
                         product_id=product_id,
@@ -816,6 +910,11 @@ class WooCommerceInventoryService(InventoryService):
             price = float(payload.get("price") or 0.0)
             sizes = []
             colors = []
+            tags = [
+                str(tag.get("name", "") if isinstance(tag, dict) else tag).strip()
+                for tag in (payload.get("tags") or [])
+                if str(tag.get("name", "") if isinstance(tag, dict) else tag).strip()
+            ]
             for attr in payload.get("attributes", []):
                 name_low = attr.get("name", "").lower()
                 if "size" in name_low:
@@ -823,7 +922,11 @@ class WooCommerceInventoryService(InventoryService):
                 elif "color" in name_low:
                     colors = attr.get("options", [])
 
-            category = payload.get("categories", [{}])[0].get("name", "Jewelry") if payload.get("categories") else "Jewelry"
+            category = (
+                payload.get("categories", [{}])[0].get("name", "General")
+                if payload.get("categories")
+                else "General"
+            )
 
             product = db.query(ProductORM).filter(ProductORM.id == product_id).first()
             if not product:
@@ -832,10 +935,11 @@ class WooCommerceInventoryService(InventoryService):
                     name=payload["name"],
                     price=price,
                     category=category,
-                    material="Handmade",
+                    material="",
                     description=payload.get("description") or payload["name"],
                     sizes=sizes,
                     colors=colors,
+                    tags=tags,
                     image_path=payload["images"][0]["src"] if payload.get("images") else None,
                     external_platform="woocommerce",
                     external_id=str(payload["id"]),
@@ -850,7 +954,8 @@ class WooCommerceInventoryService(InventoryService):
                 product.description = payload.get("description") or product.description
                 product.sizes = sizes
                 product.colors = colors
-                product.is_active = (payload.get("status", "publish") == "publish")
+                product.tags = tags
+                product.is_active = payload.get("status", "publish") == "publish"
 
             db.flush()
 
@@ -862,7 +967,11 @@ class WooCommerceInventoryService(InventoryService):
                     try:
                         variations = self.client.get_variations(payload["id"])
                     except Exception as exc:
-                        logger.warning("Could not fetch WooCommerce variations for product %s: %s", payload["id"], exc)
+                        logger.warning(
+                            "Could not fetch WooCommerce variations for product %s: %s",
+                            payload["id"],
+                            exc,
+                        )
                         variations = []
                 if variations:
                     var_total = 0
@@ -879,7 +988,9 @@ class WooCommerceInventoryService(InventoryService):
                                 v_size = v_attr.get("option")
                             elif "color" in n_low:
                                 v_color = v_attr.get("option")
-                        variant = db.query(ProductVariantORM).filter(ProductVariantORM.id == v_id).first()
+                        variant = (
+                            db.query(ProductVariantORM).filter(ProductVariantORM.id == v_id).first()
+                        )
                         if not variant:
                             variant = ProductVariantORM(
                                 id=v_id,
@@ -904,7 +1015,9 @@ class WooCommerceInventoryService(InventoryService):
                             variant.updated_at = utcnow()
                     total_qty = var_total
 
-            inv_item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).first()
+            inv_item = (
+                db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).first()
+            )
             if not inv_item:
                 inv_item = InventoryItemORM(
                     product_id=product_id,
@@ -923,24 +1036,40 @@ class WooCommerceInventoryService(InventoryService):
 
     def sync_inventory_level_from_woocommerce(self, payload: dict[str, Any]) -> None:
         """Handle WooCommerce stock / inventory update webhook."""
-        item_id = str(payload.get("id") or payload.get("product_id") or payload.get("variation_id") or "")
+        item_id = str(
+            payload.get("id") or payload.get("product_id") or payload.get("variation_id") or ""
+        )
         stock_qty = payload.get("stock_quantity", 0)
         with self.session_factory() as db:
-            variant = db.query(ProductVariantORM).filter(
-                or_(
-                    ProductVariantORM.id == f"wc-var-{item_id}",
-                    ProductVariantORM.external_variant_id == item_id,
+            variant = (
+                db.query(ProductVariantORM)
+                .filter(
+                    or_(
+                        ProductVariantORM.id == f"wc-var-{item_id}",
+                        ProductVariantORM.external_variant_id == item_id,
+                    )
                 )
-            ).first()
+                .first()
+            )
             if variant:
                 variant.quantity = stock_qty
                 variant.updated_at = utcnow()
                 db.flush()
-                all_var_qtys = db.execute(
-                    select(ProductVariantORM.quantity).where(ProductVariantORM.product_id == variant.product_id)
-                ).scalars().all()
+                all_var_qtys = (
+                    db.execute(
+                        select(ProductVariantORM.quantity).where(
+                            ProductVariantORM.product_id == variant.product_id
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
                 total_qty = sum(all_var_qtys)
-                inv_item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == variant.product_id).first()
+                inv_item = (
+                    db.query(InventoryItemORM)
+                    .filter(InventoryItemORM.product_id == variant.product_id)
+                    .first()
+                )
                 if inv_item:
                     inv_item.quantity = total_qty
                     inv_item.updated_at = utcnow()
@@ -948,7 +1077,9 @@ class WooCommerceInventoryService(InventoryService):
                 return
 
             product_id = f"wc-{item_id}"
-            inv_item = db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).first()
+            inv_item = (
+                db.query(InventoryItemORM).filter(InventoryItemORM.product_id == product_id).first()
+            )
             if inv_item:
                 inv_item.quantity = stock_qty
                 inv_item.updated_at = utcnow()
@@ -979,8 +1110,11 @@ class WooCommerceInventoryService(InventoryService):
             description=orm.description,
             sizes=orm.sizes if isinstance(orm.sizes, list) else [],
             colors=orm.colors if isinstance(orm.colors, list) else [],
+            tags=orm.tags if isinstance(orm.tags, list) else [],
             image_path=orm.image_path,
             external_platform=orm.external_platform,
             external_id=orm.external_id,
-            variants=[WooCommerceInventoryService._to_pydantic_variant(v) for v in (orm.variants or [])],
+            variants=[
+                WooCommerceInventoryService._to_pydantic_variant(v) for v in (orm.variants or [])
+            ],
         )

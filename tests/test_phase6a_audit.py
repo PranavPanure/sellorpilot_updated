@@ -31,7 +31,12 @@ from core.channels import (
 )
 from core.config import settings
 from core.schemas import AgentAction, CustomerFacingReply, IncomingMessage, Intent
-from core.tenants import activate_tenant, decrypt_tenant_settings, encrypt_tenant_settings, hash_api_key
+from core.tenants import (
+    activate_tenant,
+    decrypt_tenant_settings,
+    encrypt_tenant_settings,
+    hash_api_key,
+)
 from core.time import utcnow
 from db.agent_models import WebhookOutboxORM
 from db.base import Base, get_db
@@ -61,10 +66,17 @@ class AuditFakeClaudeClient:
                 customer_text = prompt.lower()
 
             if any(w in customer_text for w in ["what size", "which size", "sizes"]):
-                return CommerceDecision(intent="variant_question", attribute_requested="sizes", confidence=0.95)
-            if any(w in customer_text for w in ["under", "below", "browse", "options", "any rings"]):
+                return CommerceDecision(
+                    intent="variant_question", attribute_requested="sizes", confidence=0.95
+                )
+            if any(
+                w in customer_text for w in ["under", "below", "browse", "options", "any rings"]
+            ):
                 return CommerceDecision(intent="browse", confidence=0.95)
-            if any(w in customer_text for w in ["take size", "i'll take", "take it in size", "buy", "purchase"]):
+            if any(
+                w in customer_text
+                for w in ["take size", "i'll take", "take it in size", "buy", "purchase"]
+            ):
                 size_match = re.search(r"\bsize\s*([a-zA-Z0-9]+)\b", customer_text, re.IGNORECASE)
                 size_val = size_match.group(1) if size_match else "7"
                 return CommerceDecision(intent="order", size=size_val, confidence=0.95)
@@ -90,9 +102,22 @@ class AuditFakeClaudeClient:
 def audit_env(monkeypatch):
     """Clean isolated test environment wired with SQLite and real services."""
     monkeypatch.setattr(settings, "APP_ENV", "development")
-    monkeypatch.setattr(settings, "TENANT_ENCRYPTION_KEY", "u-f8T9Y8eO6_j_j_9J_e9O_j_j_9J_e9O_j_j_9J_e8=")
-    monkeypatch.setattr(settings, "PII_ENCRYPTION_KEY", "u-f8T9Y8eO6_j_j_9J_e9O_j_j_9J_e9O_j_j_9J_e8=")
+    monkeypatch.setattr(
+        settings, "TENANT_ENCRYPTION_KEY", "u-f8T9Y8eO6_j_j_9J_e9O_j_j_9J_e9O_j_j_9J_e8="
+    )
+    monkeypatch.setattr(
+        settings, "PII_ENCRYPTION_KEY", "u-f8T9Y8eO6_j_j_9J_e9O_j_j_9J_e9O_j_j_9J_e8="
+    )
     monkeypatch.setattr(settings, "API_BASE_URL", "http://localhost:8000")
+    monkeypatch.setattr(settings, "TELEGRAM_ASYNC_PROCESSING", False)
+    for method in (
+        "send_text",
+        "send_text_with_reply_markup",
+        "send_contact_request",
+        "remove_reply_keyboard",
+        "send_buttons",
+    ):
+        monkeypatch.setattr(TelegramChannel, method, lambda self, *args, **kwargs: {"ok": True})
 
     import os
     import tempfile
@@ -266,11 +291,15 @@ def test_scenario_a_moonstone_ring_multi_turn_to_checkout_button(audit_env, monk
 
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_buttons",
-        lambda s, chat_id, text, btns: sent_buttons.append({"chat_id": chat_id, "text": text, "buttons": btns}) or {"ok": True},
+        lambda s, chat_id, text, btns: (
+            sent_buttons.append({"chat_id": chat_id, "text": text, "buttons": btns}) or {"ok": True}
+        ),
     )
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_text",
-        lambda s, chat_id, text: sent_texts.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text: (
+            sent_texts.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
 
     headers = {"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"}
@@ -280,7 +309,14 @@ def test_scenario_a_moonstone_ring_multi_turn_to_checkout_button(audit_env, monk
     res1 = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 101, "message": {"message_id": 1, "chat": {"id": chat_id, "type": "private"}, "text": "Do you have the Moonstone Ring?"}},
+        json={
+            "update_id": 101,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "Do you have the Moonstone Ring?",
+            },
+        },
     )
     assert res1.status_code == 200
     assert len(sent_buttons) + len(sent_texts) >= 1
@@ -292,7 +328,14 @@ def test_scenario_a_moonstone_ring_multi_turn_to_checkout_button(audit_env, monk
     res2 = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 102, "message": {"message_id": 2, "chat": {"id": chat_id, "type": "private"}, "text": "What sizes are available?"}},
+        json={
+            "update_id": 102,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "What sizes are available?",
+            },
+        },
     )
     assert res2.status_code == 200
     last_msg2 = (sent_buttons or sent_texts)[-1]["text"]
@@ -302,7 +345,14 @@ def test_scenario_a_moonstone_ring_multi_turn_to_checkout_button(audit_env, monk
     res3 = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 103, "message": {"message_id": 3, "chat": {"id": chat_id, "type": "private"}, "text": "How much is it?"}},
+        json={
+            "update_id": 103,
+            "message": {
+                "message_id": 3,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "How much is it?",
+            },
+        },
     )
     assert res3.status_code == 200
     last_msg3 = (sent_buttons or sent_texts)[-1]["text"]
@@ -312,7 +362,14 @@ def test_scenario_a_moonstone_ring_multi_turn_to_checkout_button(audit_env, monk
     res4 = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 104, "message": {"message_id": 4, "chat": {"id": chat_id, "type": "private"}, "text": "I'll take size 7"}},
+        json={
+            "update_id": 104,
+            "message": {
+                "message_id": 4,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "I'll take size 7",
+            },
+        },
     )
     assert res4.status_code == 200
 
@@ -334,7 +391,11 @@ def test_scenario_a_moonstone_ring_multi_turn_to_checkout_button(audit_env, monk
     # State should now be in checkout collecting customer full name
     db.expire_all()
     with activate_tenant(db, "tenant-alpha"):
-        conv = db.query(ConversationORM).filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha")).first()
+        conv = (
+            db.query(ConversationORM)
+            .filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha"))
+            .first()
+        )
         assert conv.state.get("active_product_id") == "prod-101"
         assert conv.state.get("size") == "7"
         assert conv.state.get("checkout_step") == "need_name"
@@ -348,11 +409,21 @@ def test_scenario_b_switch_product_from_choker_to_opal_ring(audit_env, monkeypat
 
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_buttons",
-        lambda s, chat_id, text, btns: sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text, btns: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_text",
-        lambda s, chat_id, text: sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
+    )
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.remove_reply_keyboard",
+        lambda s, chat_id, text: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
 
     headers = {"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"}
@@ -362,21 +433,43 @@ def test_scenario_b_switch_product_from_choker_to_opal_ring(audit_env, monkeypat
     client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 201, "message": {"message_id": 1, "chat": {"id": chat_id, "type": "private"}, "text": "Do you have the pearl choker?"}},
+        json={
+            "update_id": 201,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "Do you have the pearl choker?",
+            },
+        },
     )
     with activate_tenant(db, "tenant-alpha"):
-        conv = db.query(ConversationORM).filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha")).first()
+        conv = (
+            db.query(ConversationORM)
+            .filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha"))
+            .first()
+        )
         assert conv.state.get("active_product_id") == "prod-103"
 
     # 2. Switch to opal ring and ask for price
     client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 202, "message": {"message_id": 2, "chat": {"id": chat_id, "type": "private"}, "text": "Actually what about the opal ring? How much is that?"}},
+        json={
+            "update_id": 202,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "Actually what about the opal ring? How much is that?",
+            },
+        },
     )
     db.expire_all()
     with activate_tenant(db, "tenant-alpha"):
-        conv = db.query(ConversationORM).filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha")).first()
+        conv = (
+            db.query(ConversationORM)
+            .filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha"))
+            .first()
+        )
         # Active product MUST switch to Opal ring (prod-109)
         assert conv.state.get("active_product_id") == "prod-109"
         # Reply must quote Opal Ring price (1400)
@@ -391,11 +484,15 @@ def test_scenario_c_budget_browse_and_select_second_product(audit_env, monkeypat
 
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_buttons",
-        lambda s, chat_id, text, btns: sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text, btns: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_text",
-        lambda s, chat_id, text: sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
 
     headers = {"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"}
@@ -405,13 +502,24 @@ def test_scenario_c_budget_browse_and_select_second_product(audit_env, monkeypat
     res1 = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 301, "message": {"message_id": 1, "chat": {"id": chat_id, "type": "private"}, "text": "Do you have any rings under 1500?"}},
+        json={
+            "update_id": 301,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "Do you have any rings under 1500?",
+            },
+        },
     )
     assert res1.status_code == 200
 
     db.expire_all()
     with activate_tenant(db, "tenant-alpha"):
-        conv = db.query(ConversationORM).filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha")).first()
+        conv = (
+            db.query(ConversationORM)
+            .filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha"))
+            .first()
+        )
         listing = conv.state.get("last_listing", [])
         assert len(listing) >= 2
         second_prod_id = listing[1]
@@ -420,13 +528,24 @@ def test_scenario_c_budget_browse_and_select_second_product(audit_env, monkeypat
     res2 = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 302, "message": {"message_id": 2, "chat": {"id": chat_id, "type": "private"}, "text": "I'll take the second one"}},
+        json={
+            "update_id": 302,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "I'll take the second one",
+            },
+        },
     )
     assert res2.status_code == 200
 
     db.expire_all()
     with activate_tenant(db, "tenant-alpha"):
-        conv = db.query(ConversationORM).filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha")).first()
+        conv = (
+            db.query(ConversationORM)
+            .filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha"))
+            .first()
+        )
         # Active product must now be the second product from the listing
         assert conv.state.get("active_product_id") == second_prod_id
 
@@ -438,11 +557,21 @@ def test_scenario_d_diamond_ring_not_in_catalog(audit_env, monkeypatch):
 
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_buttons",
-        lambda s, chat_id, text, btns: sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text, btns: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_text",
-        lambda s, chat_id, text: sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
+    )
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.remove_reply_keyboard",
+        lambda s, chat_id, text: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
 
     headers = {"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"}
@@ -451,12 +580,19 @@ def test_scenario_d_diamond_ring_not_in_catalog(audit_env, monkeypatch):
     res = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 401, "message": {"message_id": 1, "chat": {"id": chat_id, "type": "private"}, "text": "Do you have a diamond ring?"}},
+        json={
+            "update_id": 401,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "Do you have a diamond ring?",
+            },
+        },
     )
     assert res.status_code == 200
     reply = sent_msgs[-1]["text"].lower()
     assert "don't currently have a diamond" in reply or "do not" in reply
-    assert "moonstone" in reply or "opal" in reply
+    assert "exact product name" in reply or "another detail" in reply
 
 
 def test_scenario_e_refund_or_human_request_during_checkout(audit_env, monkeypatch):
@@ -467,11 +603,15 @@ def test_scenario_e_refund_or_human_request_during_checkout(audit_env, monkeypat
 
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_buttons",
-        lambda s, chat_id, text, btns: sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text, btns: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
     monkeypatch.setattr(
         "core.channels.TelegramChannel.send_text",
-        lambda s, chat_id, text: sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True},
+        lambda s, chat_id, text: (
+            sent_msgs.append({"chat_id": chat_id, "text": text}) or {"ok": True}
+        ),
     )
 
     headers = {"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"}
@@ -483,7 +623,12 @@ def test_scenario_e_refund_or_human_request_during_checkout(audit_env, monkeypat
             tenant_id="tenant-alpha",
             customer_id=str(chat_id),
             channel="telegram",
-            state={"active_product_id": "prod-101", "size": "7", "checkout_step": "need_name", "pending_question": "checkout_name"},
+            state={
+                "active_product_id": "prod-101",
+                "size": "7",
+                "checkout_step": "need_name",
+                "pending_question": "checkout_name",
+            },
             created_at=utcnow(),
             updated_at=utcnow(),
         )
@@ -494,7 +639,14 @@ def test_scenario_e_refund_or_human_request_during_checkout(audit_env, monkeypat
     res_refund = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 501, "message": {"message_id": 2, "chat": {"id": chat_id, "type": "private"}, "text": "What is your refund policy?"}},
+        json={
+            "update_id": 501,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "What is your refund policy?",
+            },
+        },
     )
     assert res_refund.status_code == 200
     with activate_tenant(db, "tenant-alpha"):
@@ -512,7 +664,14 @@ def test_scenario_e_refund_or_human_request_during_checkout(audit_env, monkeypat
     res_human = client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 502, "message": {"message_id": 3, "chat": {"id": chat_id, "type": "private"}, "text": "Can I please talk to a human?"}},
+        json={
+            "update_id": 502,
+            "message": {
+                "message_id": 3,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "Can I please talk to a human?",
+            },
+        },
     )
     assert res_human.status_code == 200
     with activate_tenant(db, "tenant-alpha"):
@@ -544,7 +703,11 @@ def test_scenario_f_confirm_order_twice_and_duplicate_update(audit_env, monkeypa
             tenant_id="tenant-alpha",
             customer_id=str(chat_id),
             channel="telegram",
-            state={"active_product_id": "prod-101", "size": "7", "pending_question": "confirm_order"},
+            state={
+                "active_product_id": "prod-101",
+                "size": "7",
+                "pending_question": "confirm_order",
+            },
             created_at=utcnow(),
             updated_at=utcnow(),
         )
@@ -567,13 +730,17 @@ def test_scenario_f_confirm_order_twice_and_duplicate_update(audit_env, monkeypa
     assert res1.json().get("duplicate") is not True
 
     # Immediate duplicate press with same update_id
-    res_dup_update = client.post("/webhooks/telegram/tenant-alpha", headers=headers, json=cb_payload)
+    res_dup_update = client.post(
+        "/webhooks/telegram/tenant-alpha", headers=headers, json=cb_payload
+    )
     assert res_dup_update.status_code == 200
     assert res_dup_update.json().get("duplicate") is True
 
     # Second press with new update_id but same callback_query_id
     cb_payload_new_upd = dict(cb_payload, update_id=602)
-    res_dup_cq = client.post("/webhooks/telegram/tenant-alpha", headers=headers, json=cb_payload_new_upd)
+    res_dup_cq = client.post(
+        "/webhooks/telegram/tenant-alpha", headers=headers, json=cb_payload_new_upd
+    )
     assert res_dup_cq.status_code == 200
     assert res_dup_cq.json().get("duplicate") is True
 
@@ -591,14 +758,25 @@ def test_scenario_g_conversation_state_survives_app_restart(audit_env, monkeypat
     headers = {"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"}
     chat_id = 91007
 
-    monkeypatch.setattr("core.channels.TelegramChannel.send_buttons", lambda *args, **kwargs: {"ok": True})
-    monkeypatch.setattr("core.channels.TelegramChannel.send_text", lambda *args, **kwargs: {"ok": True})
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.send_buttons", lambda *args, **kwargs: {"ok": True}
+    )
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.send_text", lambda *args, **kwargs: {"ok": True}
+    )
 
     # Message 1: Select product
     client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 701, "message": {"message_id": 1, "chat": {"id": chat_id, "type": "private"}, "text": "Do you have the Moonstone Ring?"}},
+        json={
+            "update_id": 701,
+            "message": {
+                "message_id": 1,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "Do you have the Moonstone Ring?",
+            },
+        },
     )
 
     # Simulate application restart:
@@ -619,15 +797,24 @@ def test_scenario_g_conversation_state_survives_app_restart(audit_env, monkeypat
     client.post(
         "/webhooks/telegram/tenant-alpha",
         headers=headers,
-        json={"update_id": 702, "message": {"message_id": 2, "chat": {"id": chat_id, "type": "private"}, "text": "What sizes are there?"}},
+        json={
+            "update_id": 702,
+            "message": {
+                "message_id": 2,
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "What sizes are there?",
+            },
+        },
     )
 
     # Verify state was reloaded from database and preserved active_product_id
     with Session(engine) as verify_db:
         with activate_tenant(verify_db, "tenant-alpha"):
-            conv = verify_db.query(ConversationORM).filter_by(
-                customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha")
-            ).first()
+            conv = (
+                verify_db.query(ConversationORM)
+                .filter_by(customer_id_hash=customer_lookup_hash(str(chat_id), "tenant-alpha"))
+                .first()
+            )
             assert conv is not None
             assert conv.state.get("active_product_id") == "prod-101"
 
@@ -642,8 +829,19 @@ def test_telegram_connection_endpoints_require_authenticated_principal(audit_env
     client = audit_env["client"]
     db = audit_env["db"]
 
-    monkeypatch.setattr("httpx.get", lambda url, timeout=None: httpx.Response(status_code=200, json={"ok": True, "result": {"id": 111, "username": "AlphaStoreBot"}}))
-    monkeypatch.setattr("httpx.post", lambda url, json=None, timeout=None, **kwargs: httpx.Response(status_code=200, json={"ok": True, "result": True}))
+    monkeypatch.setattr(settings, "API_BASE_URL", "https://sellerpilot.example.test")
+    monkeypatch.setattr(
+        "httpx.get",
+        lambda url, timeout=None: httpx.Response(
+            status_code=200, json={"ok": True, "result": {"id": 111, "username": "AlphaStoreBot"}}
+        ),
+    )
+    monkeypatch.setattr(
+        "httpx.post",
+        lambda url, json=None, timeout=None, **kwargs: httpx.Response(
+            status_code=200, json={"ok": True, "result": True}
+        ),
+    )
 
     # 1. Unauthenticated request rejected
     res_unauth = client.post(
@@ -676,8 +874,14 @@ def test_callback_validation_rejects_untrusted_size_and_mismatched_sender(audit_
     headers = {"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"}
     sent_msgs = []
 
-    monkeypatch.setattr("core.channels.TelegramChannel.send_buttons", lambda s, chat_id, text, btns: sent_msgs.append(text) or {"ok": True})
-    monkeypatch.setattr("core.channels.TelegramChannel.send_text", lambda s, chat_id, text: sent_msgs.append(text) or {"ok": True})
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.send_buttons",
+        lambda s, chat_id, text, btns: sent_msgs.append(text) or {"ok": True},
+    )
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.send_text",
+        lambda s, chat_id, text: sent_msgs.append(text) or {"ok": True},
+    )
 
     # 1. Untrusted / invalid size rejected
     with activate_tenant(db, "tenant-alpha"):

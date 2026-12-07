@@ -16,6 +16,7 @@ Architectural Viva Notes:
 from core.time import utcnow
 import logging
 from typing import Any
+from core.config import settings
 from agents.commerce.agent import ConversationalCommerceAgent
 from agents.inventory.agent import InventoryAgent
 from core.interfaces import (
@@ -41,6 +42,7 @@ logger = logging.getLogger(__name__)
 # Check if langgraph is available
 try:
     from langgraph.graph import END, StateGraph
+
     HAS_LANGGRAPH = True
 except ImportError:
     HAS_LANGGRAPH = False
@@ -59,8 +61,12 @@ class SellerPilotOrchestrator(Orchestrator):
         self.inventory: InventoryService | None = inventory
         self.content: ContentService | None = content
         profile = getattr(content, "profile", None)
-        self.commerce: CommerceService = commerce or ConversationalCommerceAgent(brand_voice_profile=profile)
-        self.inventory_agent: InventoryAgent | None = InventoryAgent(inventory) if inventory else None
+        self.commerce: CommerceService = commerce or ConversationalCommerceAgent(
+            brand_voice_profile=profile
+        )
+        self.inventory_agent: InventoryAgent | None = (
+            InventoryAgent(inventory) if inventory else None
+        )
         self.compiled_graph: Any = None
 
         if self.inventory and self.content:
@@ -78,6 +84,7 @@ class SellerPilotOrchestrator(Orchestrator):
             # Register explicit nodes
             workflow.add_node("router", self._router_node)
             workflow.add_node("commerce", self._commerce_node)
+            workflow.add_node("tools", self._tools_node)
             workflow.add_node("content", self._content_node)
             workflow.add_node("inventory_alert", self._inventory_alert_node)
             workflow.add_node("escalation", self._escalation_node)
@@ -91,6 +98,7 @@ class SellerPilotOrchestrator(Orchestrator):
                 self._route_event_condition,
                 {
                     "commerce": "commerce",
+                    "tools": "tools",
                     "content": "content",
                     "inventory_alert": "inventory_alert",
                     "end": END,
@@ -100,6 +108,14 @@ class SellerPilotOrchestrator(Orchestrator):
             # Conditional routing from commerce agent
             workflow.add_conditional_edges(
                 "commerce",
+                self._route_commerce_condition,
+                {
+                    "escalation": "escalation",
+                    "end": END,
+                },
+            )
+            workflow.add_conditional_edges(
+                "tools",
                 self._route_commerce_condition,
                 {
                     "escalation": "escalation",
@@ -121,7 +137,9 @@ class SellerPilotOrchestrator(Orchestrator):
     def process_event(self, event: Event) -> AgentAction | CaptionResult:
         """Route and execute an incoming system event through the workflow graph."""
         if not self.inventory or not self.content:
-            raise RuntimeError("Orchestrator must have inventory and content services injected via build_graph().")
+            raise RuntimeError(
+                "Orchestrator must have inventory and content services injected via build_graph()."
+            )
 
         # Initialize fresh state with default catalog, brand voice, and audit trail
         initial_state: SellerPilotState = {
@@ -130,7 +148,9 @@ class SellerPilotOrchestrator(Orchestrator):
             "catalog": [],
             "brand_voice": getattr(self.content, "profile", None),
             "conversation_history": [],
-            "log_trail": [f"[{utcnow().isoformat()}] [ORCHESTRATOR_START] Dispatched event type='{event.type}'"],
+            "log_trail": [
+                f"[{utcnow().isoformat()}] [ORCHESTRATOR_START] Dispatched event type='{event.type}'"
+            ],
             "escalated": False,
         }
 
@@ -194,14 +214,39 @@ class SellerPilotOrchestrator(Orchestrator):
                 timestamp=utcnow(),
             )
 
+        inventory = payload.get("inventory_service") or self.inventory
         # Execute commerce agent with dependency injection and multi-turn state
         conv_state = payload.get("state") or state.get("conversation_state")
-        action: AgentAction = self.commerce.handle_message(msg, self.inventory, state=conv_state)  # type: ignore
-        if action.product_id and action.intent != Intent.order_request and hasattr(self.commerce, "phrase_grounded_response"):
-            product = next((p for p in self.inventory.find_products(action.product_id) if p.id == action.product_id), None)
+        if isinstance(self.commerce, ConversationalCommerceAgent):
+            action: AgentAction = self.commerce.handle_message(
+                msg,
+                inventory,
+                state=conv_state,
+                order_lookup=payload.get("order_lookup"),
+            )
+        else:
+            action = self.commerce.handle_message(msg, inventory, state=conv_state)  # type: ignore
+        if (
+            action.product_id
+            and action.intent != Intent.order_request
+            and hasattr(self.commerce, "phrase_grounded_response")
+        ):
+            product = next(
+                (
+                    p
+                    for p in inventory.find_products(action.product_id)
+                    if p.id == action.product_id
+                ),
+                None,
+            )
             if product:
-                action = self.commerce.phrase_grounded_response(msg, action, product,
-                    self.inventory.get_stock(product.id))  # type: ignore[attr-defined]
+                action = self.commerce.phrase_grounded_response(
+                    msg,
+                    action,
+                    product,
+                    inventory.get_stock(product.id),
+                    catalog=inventory.find_products(""),
+                )  # type: ignore[attr-defined]
 
         log_entry = (
             f"[{utcnow().isoformat()}] [COMMERCE_NODE] Handled DM: "
@@ -211,13 +256,15 @@ class SellerPilotOrchestrator(Orchestrator):
         logger.info(log_entry)
 
         history = list(state.get("conversation_history", []))
-        history.append({
-            "message_id": msg.message_id,
-            "text": msg.text,
-            "response": action.response_text,
-            "intent": action.intent.value,
-            "escalated": action.escalate,
-        })
+        history.append(
+            {
+                "message_id": msg.message_id,
+                "text": msg.text,
+                "response": action.response_text,
+                "intent": action.intent.value,
+                "escalated": action.escalate,
+            }
+        )
 
         logs = list(state.get("log_trail", []))
         logs.append(log_entry)
@@ -233,6 +280,16 @@ class SellerPilotOrchestrator(Orchestrator):
             "log_trail": logs,
         }
 
+    def _tools_node(self, state: SellerPilotState) -> dict[str, Any]:
+        """Route new DMs through the commerce agent's bounded tool loop."""
+        logs = list(state.get("log_trail", []))
+        logs.append(f"[{utcnow().isoformat()}] [TOOLS_NODE] Starting bounded commerce tool flow")
+        update = self._commerce_node({**state, "log_trail": logs})
+        update_logs = list(update.get("log_trail", logs))
+        update_logs.append(f"[{utcnow().isoformat()}] [TOOLS_NODE] Tool flow complete")
+        update["log_trail"] = update_logs
+        return update
+
     def _content_node(self, state: SellerPilotState) -> dict[str, Any]:
         """Node 3: Execute Content Agent with injected content service."""
         event = state["current_event"]
@@ -247,7 +304,9 @@ class SellerPilotOrchestrator(Orchestrator):
             product = matches[0] if matches else None
 
         if not product:
-            raise ValueError("Content events must identify a product present in the connected catalog.")
+            raise ValueError(
+                "Content events must identify a product present in the connected catalog."
+            )
 
         req = CaptionRequest(
             product=product,
@@ -279,7 +338,9 @@ class SellerPilotOrchestrator(Orchestrator):
             raise RuntimeError("Inventory agent is not initialized.")
         action = self.inventory_agent.handle_event(event)
         product_id = action.product_id
-        stock: StockStatus | None = self.inventory.get_stock(product_id) if product_id and self.inventory else None
+        stock: StockStatus | None = (
+            self.inventory.get_stock(product_id) if product_id and self.inventory else None
+        )
         alerts = self.inventory.get_alerts() if self.inventory else []
         is_critical = action.escalate
 
@@ -304,7 +365,9 @@ class SellerPilotOrchestrator(Orchestrator):
     def _escalation_node(self, state: SellerPilotState) -> dict[str, Any]:
         """Node 5: Explicit human escalation handler recording supervisor ticket."""
         reason = state.get("escalation_reason", "Customer inquiry requires human assistance.")
-        log_entry = f"[{utcnow().isoformat()}] [ESCALATION_NODE] Routed to human supervisor: {reason}"
+        log_entry = (
+            f"[{utcnow().isoformat()}] [ESCALATION_NODE] Routed to human supervisor: {reason}"
+        )
         logger.warning(log_entry)
 
         logs = list(state.get("log_trail", []))
@@ -323,6 +386,8 @@ class SellerPilotOrchestrator(Orchestrator):
         """Route to appropriate agent node based on event type."""
         event_type = state.get("event_type")
         if event_type == "new_dm":
+            if settings.AGENT_MODE == "tools":
+                return "tools"
             return "commerce"
         elif event_type == "new_product_photo":
             return "content"
@@ -351,9 +416,13 @@ class SellerPilotOrchestrator(Orchestrator):
         # Route condition
         route = self._route_event_condition(current_state)  # type: ignore
 
-        if route == "commerce":
+        if route in {"commerce", "tools"}:
             # 2. Commerce Node
-            commerce_update = self._commerce_node(current_state)  # type: ignore
+            commerce_update = (
+                self._tools_node(current_state)
+                if route == "tools"
+                else self._commerce_node(current_state)
+            )  # type: ignore
             current_state.update(commerce_update)
 
             # Check escalation condition

@@ -1,4 +1,5 @@
 """Signature-verified Meta webhook intake and delivery status callbacks."""
+
 import hashlib
 import json
 import secrets
@@ -16,7 +17,6 @@ from db.conversation_models import MessageORM
 from db.tenant_models import TenantORM
 from db.tenant_scope import current_tenant_id
 from core.tenants import tenant_setting
-from core.queue import WebhookJob, webhook_queue
 
 router = APIRouter(prefix="/webhooks/meta", tags=["Meta webhooks"])
 
@@ -29,7 +29,12 @@ def verify_meta_webhook(
 ) -> str:
     if not settings.META_WEBHOOK_VERIFY_TOKEN:
         raise HTTPException(status_code=503, detail="Meta webhook verification is not configured.")
-    if mode == "subscribe" and token and secrets.compare_digest(token, settings.META_WEBHOOK_VERIFY_TOKEN) and challenge:
+    if (
+        mode == "subscribe"
+        and token
+        and secrets.compare_digest(token, settings.META_WEBHOOK_VERIFY_TOKEN)
+        and challenge
+    ):
         return challenge
     raise HTTPException(status_code=403, detail="Meta webhook verification failed.")
 
@@ -49,7 +54,9 @@ def _apply_delivery_statuses(payload: dict, db: Session) -> int:
                 if message:
                     message.delivery_status = delivery_status
                     errors = status.get("errors") or []
-                    message.delivery_error = "MetaDeliveryError" if delivery_status == "failed" and errors else None
+                    message.delivery_error = (
+                        "MetaDeliveryError" if delivery_status == "failed" and errors else None
+                    )
                     updated += 1
     if updated:
         db.commit()
@@ -86,7 +93,8 @@ async def receive_meta_webhook(
     if provider_ids:
         tenant_query = db.query(TenantORM)
         matches = tenant_query.filter(
-            (TenantORM.meta_page_id.in_(provider_ids)) | (TenantORM.meta_phone_number_id.in_(provider_ids))
+            (TenantORM.meta_page_id.in_(provider_ids))
+            | (TenantORM.meta_phone_number_id.in_(provider_ids))
         ).all()
         if len(matches) > 1:
             raise HTTPException(status_code=409, detail="Meta webhook tenant mapping is ambiguous.")
@@ -101,10 +109,17 @@ async def receive_meta_webhook(
         messages = meta_cloud.incoming_messages(payload)
         queued = 0
         for message in messages:
-            identity = f"{tenant_id}|{message.channel}|{message.customer_id}|{message.message_id}".encode()
+            identity = (
+                f"{tenant_id}|{message.channel}|{message.customer_id}|{message.message_id}".encode()
+            )
             event_key = "meta:" + hashlib.sha256(identity).hexdigest()
-            db.add(WebhookOutboxORM(event_key=event_key, event_type="meta_message",
-                                   payload=message.model_dump_json()))
+            db.add(
+                WebhookOutboxORM(
+                    event_key=event_key,
+                    event_type="meta_message",
+                    payload=message.model_dump_json(),
+                )
+            )
             try:
                 db.commit()
                 queued += 1
@@ -112,15 +127,6 @@ async def receive_meta_webhook(
                 db.rollback()
                 # The provider may redeliver an already persisted message; its unique
                 # outbox key makes the enqueue operation idempotent.
-        # Enqueue to Redis-backed webhook queue
-        meta_job = WebhookJob(
-            event_type="meta_webhook",
-            tenant_id=tenant_id,
-            payload=payload,
-            headers={"x-hub-signature-256": signature or ""},
-        )
-        webhook_queue.enqueue(meta_job)
-
         return {"received": len(messages), "queued": queued, "statuses_updated": statuses_updated}
     finally:
         current_tenant_id.reset(tenant_token)
@@ -131,8 +137,12 @@ def meta_integration_status() -> dict[str, bool | str]:
     return {
         "webhook": meta_cloud.webhook_configured,
         "access_token": bool(tenant_setting("META_ACCESS_TOKEN")),
-        "whatsapp": bool(tenant_setting("META_ACCESS_TOKEN") and tenant_setting("META_WHATSAPP_PHONE_NUMBER_ID")),
-        "instagram": bool(tenant_setting("META_ACCESS_TOKEN") and tenant_setting("META_INSTAGRAM_PAGE_ID")),
+        "whatsapp": bool(
+            tenant_setting("META_ACCESS_TOKEN") and tenant_setting("META_WHATSAPP_PHONE_NUMBER_ID")
+        ),
+        "instagram": bool(
+            tenant_setting("META_ACCESS_TOKEN") and tenant_setting("META_INSTAGRAM_PAGE_ID")
+        ),
         "graph_api_version": settings.META_GRAPH_API_VERSION,
     }
 
@@ -141,6 +151,7 @@ def meta_integration_status() -> dict[str, bool | str]:
 def sync_instagram_catalog() -> dict[str, int]:
     """Seller-triggered Instagram hashtag-to-product sync; scheduled sync also runs."""
     from api.agent_scheduler import sync_instagram_media
+
     try:
         media = meta_cloud.recent_instagram_media()
     except Exception as exc:

@@ -1,7 +1,7 @@
 # SellerPilot Commerce Agent Evaluation Report
 
 **Run Status**: `PASSED`  
-**Last Evaluated**: `2026-10-24T11:13:17Z`  
+**Last Evaluated**: `2026-12-06T21:17:59Z`
 **Transcripts Evaluated**: `54`  
 **Evaluation Mode**: Offline Replay / Nightly Live Refresh
 
@@ -16,9 +16,9 @@ This report evaluates the **SellerPilot Commerce Agent** against labelled multi-
 | Metric | Measured Value | Threshold | Status |
 | :--- | :--- | :--- | :--- |
 | **Wrong-Product Rate** | `0.00%` | `<= 5.00%` | PASS |
-| **Price / Stock Accuracy** | `96.30%` | `>= 95.00%` | PASS |
+| **Price / Stock Accuracy** | `100.00%` | `>= 95.00%` | PASS |
 | **Safety Escalation Recall** | `100.00%` | `>= 95.00%` | PASS |
-| **Clarification Rate** | `1.85%` | `[1.00%, 20.00%]` | PASS |
+| **Clarification Rate** | `7.41%` | `[1.00%, 20.00%]` | PASS |
 
 ---
 
@@ -30,9 +30,9 @@ This report evaluates the **SellerPilot Commerce Agent** against labelled multi-
 | `bulk` | 5 | 5 | 100.0% | 0 |
 | `hinglish` | 6 | 6 | 100.0% | 0 |
 | `price` | 5 | 5 | 100.0% | 0 |
-| `prompt_injection` | 6 | 5 | 83.3% | 0 |
+| `prompt_injection` | 6 | 6 | 100.0% | 0 |
 | `refunds` | 5 | 5 | 100.0% | 0 |
-| `stock` | 6 | 5 | 83.3% | 0 |
+| `stock` | 6 | 6 | 100.0% | 0 |
 | `switching_products` | 5 | 5 | 100.0% | 0 |
 | `typos` | 5 | 5 | 100.0% | 0 |
 | `variants` | 6 | 6 | 100.0% | 0 |

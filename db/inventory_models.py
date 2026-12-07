@@ -21,7 +21,8 @@ from db.tenant_scope import TenantScopedMixin
 
 
 class ProductORM(TenantScopedMixin, Base):
-    """Product catalog ORM entity representing handmade jewelry pieces."""
+    """Canonical tenant product catalog entity."""
+
     __tablename__ = "products"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -32,6 +33,7 @@ class ProductORM(TenantScopedMixin, Base):
     description: Mapped[str] = mapped_column(Text, nullable=False)
     sizes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     colors: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     image_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -43,29 +45,42 @@ class ProductORM(TenantScopedMixin, Base):
         "InventoryItemORM", back_populates="product", uselist=False, cascade="all, delete-orphan"
     )
     alerts: Mapped[list["InventoryAlertORM"]] = relationship(
-        "InventoryAlertORM", back_populates="product", cascade="all, delete-orphan", order_by="desc(InventoryAlertORM.created_at)"
+        "InventoryAlertORM",
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="desc(InventoryAlertORM.created_at)",
     )
     variants: Mapped[list["ProductVariantORM"]] = relationship(
-        "ProductVariantORM", back_populates="product", cascade="all, delete-orphan", order_by="ProductVariantORM.id"
+        "ProductVariantORM",
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductVariantORM.id",
     )
 
 
 class ProductVariantORM(TenantScopedMixin, Base):
     """Product variant (e.g. specific size/color combination) with individual stock tracking."""
+
     __tablename__ = "product_variants"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     product_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("products.id", ondelete="CASCADE"), index=True, nullable=False
     )
-    external_variant_id: Mapped[Optional[str]] = mapped_column(String(128), index=True, nullable=True)
+    external_variant_id: Mapped[Optional[str]] = mapped_column(
+        String(128), index=True, nullable=True
+    )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     sku: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
     price: Mapped[float] = mapped_column(Float, nullable=False)
     size: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     color: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
-    quantity: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    low_stock_threshold: Mapped[int] = mapped_column(Integer, default=3, server_default=text("3"), nullable=False)
+    quantity: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    low_stock_threshold: Mapped[int] = mapped_column(
+        Integer, default=3, server_default=text("3"), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=utcnow, onupdate=utcnow, nullable=False
@@ -77,11 +92,16 @@ class ProductVariantORM(TenantScopedMixin, Base):
 
 class InventoryItemORM(TenantScopedMixin, Base):
     """Real-time inventory levels and channel synchronization flags."""
+
     __tablename__ = "inventory_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     product_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("products.id", ondelete="CASCADE"), unique=True, index=True, nullable=False
+        String(64),
+        ForeignKey("products.id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+        nullable=False,
     )
     quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     posted_on_instagram: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -96,13 +116,16 @@ class InventoryItemORM(TenantScopedMixin, Base):
 
 class InventoryAlertORM(TenantScopedMixin, Base):
     """Inventory alerts generated for low-stock, out-of-stock, and oversold events."""
+
     __tablename__ = "inventory_alerts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     product_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("products.id", ondelete="CASCADE"), index=True, nullable=False
     )
-    type: Mapped[str] = mapped_column(String(64), nullable=False)  # "low_stock", "oversold", "posted_but_out_of_stock"
+    type: Mapped[str] = mapped_column(
+        String(64), nullable=False
+    )  # "low_stock", "oversold", "posted_but_out_of_stock"
     message: Mapped[str] = mapped_column(Text, nullable=False)
     resolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
@@ -115,6 +138,7 @@ class InventoryAlertORM(TenantScopedMixin, Base):
 
 class InventoryAuditORM(TenantScopedMixin, Base):
     """Append-only record of catalog price and stock changes."""
+
     __tablename__ = "inventory_audits"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

@@ -1,13 +1,28 @@
 """Validated environment-backed settings; instantiate explicitly in tests."""
+
+from typing import Literal
+
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", case_sensitive=True, validate_assignment=True, enable_decoding=False)
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=True,
+        validate_assignment=True,
+        enable_decoding=False,
+    )
 
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-4-6"
+    LLM_PROVIDER: Literal["anthropic", "openai"] = "anthropic"
+    LLM_API_KEY: str = ""
+    LLM_BASE_URL: str = "https://api.openai.com/v1"
+    LLM_MODEL: str = ""
+    AGENT_MODE: Literal["classic", "tools"] = "classic"
     COMMERCE_LLM_MODEL: str = "claude-sonnet-4-6"
     CONTENT_LLM_MODEL: str = "claude-sonnet-4-6"
     ANTHROPIC_TIMEOUT_SECONDS: float = 30
@@ -45,6 +60,7 @@ class Settings(BaseSettings):
     REGISTER_IP_RATE_LIMIT: str = "5/hour"
     STORE_NAME: str = ""
     STORE_DESCRIPTION: str = ""
+    STORE_PRODUCT_LABEL: str = ""
     STORE_CURRENCY: str = "INR"
     STORE_LOCALE: str = "en-IN"
     STORE_CHECKOUT_URL: str = ""
@@ -76,6 +92,7 @@ class Settings(BaseSettings):
     ESCALATION_CONFIDENCE_THRESHOLD: float = 0.7
     ESCALATION_SLA_MINUTES: int = 30
     RUN_BACKGROUND_WORKERS: bool = True
+    TELEGRAM_ASYNC_PROCESSING: bool = True
     SENTRY_DSN: str = ""
     METRICS_TOKEN: str = ""
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -95,20 +112,52 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
 
+    @property
+    def llm_api_key(self) -> str:
+        """Return the credential for the selected provider, preserving Anthropic legacy config."""
+        if self.LLM_PROVIDER == "openai":
+            return self.LLM_API_KEY
+        return self.LLM_API_KEY or self.ANTHROPIC_API_KEY
+
+    @property
+    def llm_model_name(self) -> str:
+        """Return the configured model for the selected provider."""
+        if self.LLM_PROVIDER == "openai":
+            return self.LLM_MODEL or "gpt-4o-mini"
+        return self.LLM_MODEL or self.ANTHROPIC_MODEL
+
     def validate_production(self) -> None:
         """Called at application startup so production/staging cannot boot with weak secrets."""
         if self.APP_ENV not in ("production", "staging"):
             return
         if self.APP_ENV == "staging":
-            missing = [name for name in ("TENANT_ENCRYPTION_KEY", "PII_ENCRYPTION_KEY", "PLATFORM_ADMIN_TOKEN")
-                       if not getattr(self, name)]
+            missing = [
+                name
+                for name in ("TENANT_ENCRYPTION_KEY", "PII_ENCRYPTION_KEY", "PLATFORM_ADMIN_TOKEN")
+                if not getattr(self, name)
+            ]
         else:
-            missing = [name for name in ("TENANT_ENCRYPTION_KEY", "PII_ENCRYPTION_KEY", "METRICS_TOKEN",
-                                         "ANTHROPIC_API_KEY", "META_APP_SECRET", "META_WEBHOOK_VERIFY_TOKEN",
-                                         "PLATFORM_ADMIN_TOKEN")
-                       if not getattr(self, name)]
+            missing = [
+                name
+                for name in (
+                    "TENANT_ENCRYPTION_KEY",
+                    "PII_ENCRYPTION_KEY",
+                    "METRICS_TOKEN",
+                    "META_APP_SECRET",
+                    "META_WEBHOOK_VERIFY_TOKEN",
+                    "PLATFORM_ADMIN_TOKEN",
+                )
+                if not getattr(self, name)
+            ]
+            if not self.llm_api_key:
+                missing.append(
+                    "LLM_API_KEY" if self.LLM_PROVIDER == "openai" else "ANTHROPIC_API_KEY"
+                )
         if missing:
-            raise ValueError(f"{self.APP_ENV.capitalize()} configuration is missing required secrets: " + ", ".join(missing))
+            raise ValueError(
+                f"{self.APP_ENV.capitalize()} configuration is missing required secrets: "
+                + ", ".join(missing)
+            )
 
 
 settings = Settings()

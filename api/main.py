@@ -8,6 +8,7 @@ import uuid
 from contextvars import ContextVar
 from pathlib import Path
 from typing import AsyncGenerator
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi import Depends
@@ -28,7 +29,10 @@ from api.routes_meta import router as meta_webhook_router
 from api.routes_telegram import router as telegram_router
 from api.routes_billing import router as billing_router, webhook_router as billing_webhook_router
 from api.routes_shopify import router as shopify_router, webhook_router as shopify_webhook_router
-from api.routes_woocommerce import router as woocommerce_router, webhook_router as woocommerce_webhook_router
+from api.routes_woocommerce import (
+    router as woocommerce_router,
+    webhook_router as woocommerce_webhook_router,
+)
 from api.routes_admin import router as admin_router
 from api.meta_worker import outbox_worker
 from api.agent_scheduler import agent_scheduler
@@ -63,17 +67,23 @@ _handler.setFormatter(PiiRedactingJsonFormatter())
 logging.basicConfig(level=logging.INFO, handlers=[_handler], force=True)
 _request_id: ContextVar[str] = ContextVar("request_id", default="")
 _factory = logging.getLogRecordFactory()
+
+
 def _record_factory(*args, **kwargs):
     record = _factory(*args, **kwargs)
     record.request_id = _request_id.get()
     return record
+
+
 logging.setLogRecordFactory(_record_factory)
 _request_counts: dict[tuple[str, int], int] = {}
 _request_elapsed = 0.0
 
 
 class RequestMetricsMiddleware:
-    def __init__(self, app): self.app = app
+    def __init__(self, app):
+        self.app = app
+
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -83,12 +93,14 @@ class RequestMetricsMiddleware:
         token = _request_id.set(rid)
         started = time.perf_counter()
         status = 500
+
         async def wrapped(message):
             nonlocal status
             if message["type"] == "http.response.start":
                 status = message["status"]
                 message["headers"].append((b"x-request-id", rid.encode("ascii")))
             await send(message)
+
         try:
             await self.app(scope, receive, wrapped)
         finally:
@@ -109,10 +121,20 @@ logger = logging.getLogger("sellerpilot.api")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     settings.validate_production()
+    if (
+        settings.APP_ENV == "development"
+        and urlsplit(settings.API_BASE_URL).scheme.lower() != "https"
+    ):
+        logger.warning(
+            "Telegram setWebhook requires a publicly reachable HTTPS URL; "
+            "set API_BASE_URL to an ngrok or cloudflared tunnel URL."
+        )
     if settings.SENTRY_DSN:
         import sentry_sdk
+
         def _sentry_before_send(event, hint):
             return redact_pii(event)
+
         sentry_sdk.init(
             dsn=settings.SENTRY_DSN,
             environment=settings.APP_ENV,
@@ -122,9 +144,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
     if settings.APP_ENV == "production" and engine.dialect.name != "postgresql":
         raise RuntimeError("Production deployments require PostgreSQL.")
-    if settings.APP_ENV == "production" and (not settings.PII_ENCRYPTION_KEY or not settings.TENANT_ENCRYPTION_KEY):
+    if settings.APP_ENV == "production" and (
+        not settings.PII_ENCRYPTION_KEY or not settings.TENANT_ENCRYPTION_KEY
+    ):
         raise RuntimeError("Production requires PII_ENCRYPTION_KEY and TENANT_ENCRYPTION_KEY.")
-    init_db()
+    await asyncio.to_thread(init_db)
 
     inventory = MockInventoryService() if settings.USE_MOCKS else SQLiteInventoryService()
     content = ContentAgent()
@@ -139,8 +163,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             asyncio.create_task(agent_scheduler(app)),
             asyncio.create_task(webhook_worker_loop(app)),
         ]
-    logger.info("SellerPilot started (mocks=%s, Claude configured=%s, model=%s).",
-                settings.USE_MOCKS, bool(settings.ANTHROPIC_API_KEY), settings.ANTHROPIC_MODEL)
+    logger.info(
+        "SellerPilot started (mocks=%s, LLM configured=%s, model=%s).",
+        settings.USE_MOCKS,
+        bool(settings.llm_api_key),
+        settings.llm_model_name,
+    )
     try:
         yield
     finally:
@@ -161,39 +189,59 @@ app = FastAPI(
     openapi_url=None if settings.APP_ENV == "production" else "/openapi.json",
 )
 app.state.limiter = limiter
+
+
 @app.exception_handler(RateLimitExceeded)
 async def safe_rate_limit_error(request: Request, exc: RateLimitExceeded) -> JSONResponse:
     message = "You have sent too many requests. Please wait and try again."
-    return JSONResponse(status_code=429, content={"error": {"code": "rate_limited", "message": message}, "detail": message})
+    return JSONResponse(
+        status_code=429,
+        content={"error": {"code": "rate_limited", "message": message}, "detail": message},
+    )
 
 
 @app.exception_handler(StarletteHTTPException)
 async def safe_http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail: str | dict[str, object]
     if exc.status_code >= 500:
-        message, detail = "The service could not complete the request.", "The service could not complete the request."
+        message, detail = (
+            "The service could not complete the request.",
+            "The service could not complete the request.",
+        )
     elif isinstance(exc.detail, str):
         message, detail = exc.detail, exc.detail
     elif isinstance(exc.detail, dict):
         message = str(exc.detail.get("message", "The request could not be completed."))
         detail = exc.detail
     else:
-        message, detail = "The request could not be completed.", "The request could not be completed."
-    return JSONResponse(status_code=exc.status_code, headers=exc.headers,
-                        content={"error": {"code": "http_error", "message": message}, "detail": detail})
+        message, detail = (
+            "The request could not be completed.",
+            "The request could not be completed.",
+        )
+    return JSONResponse(
+        status_code=exc.status_code,
+        headers=exc.headers,
+        content={"error": {"code": "http_error", "message": message}, "detail": detail},
+    )
 
 
 @app.exception_handler(RequestValidationError)
 async def safe_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     message = "Invalid request. Check the supplied fields and try again."
-    return JSONResponse(status_code=422, content={"error": {"code": "validation_error", "message": message}, "detail": message})
+    return JSONResponse(
+        status_code=422,
+        content={"error": {"code": "validation_error", "message": message}, "detail": message},
+    )
 
 
 @app.exception_handler(Exception)
 async def safe_internal_error(request: Request, exc: Exception) -> JSONResponse:
     logger.error("Unhandled request failure method=%s path=%s", request.method, request.url.path)
     message = "An unexpected error occurred. Please try again."
-    return JSONResponse(status_code=500, content={"error": {"code": "internal_error", "message": message}, "detail": message})
+    return JSONResponse(
+        status_code=500,
+        content={"error": {"code": "internal_error", "message": message}, "detail": message},
+    )
 
 
 app.add_middleware(
@@ -201,7 +249,13 @@ app.add_middleware(
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-Webhook-Secret", "X-Tenant-ID", "X-CSRF-Token"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "X-Webhook-Secret",
+        "X-Tenant-ID",
+        "X-CSRF-Token",
+    ],
 )
 app.add_middleware(RequestSecurityMiddleware)
 app.add_middleware(TenantContextMiddleware)
@@ -213,10 +267,12 @@ def metrics(request: Request) -> PlainTextResponse:
     supplied = request.headers.get("authorization", "")
     expected = f"Bearer {settings.METRICS_TOKEN}" if settings.METRICS_TOKEN else ""
     import secrets
+
     if not expected or not secrets.compare_digest(supplied, expected):
         raise HTTPException(status_code=404, detail="Not found")
     metrics_text = metrics_collector.generate_prometheus_metrics()
     return PlainTextResponse(metrics_text, media_type="text/plain; version=0.0.4")
+
 
 app.include_router(chat_router)
 app.include_router(auth_router)
@@ -256,17 +312,24 @@ def health_check() -> dict:
         "mocks_enabled": settings.USE_MOCKS,
         "database": "sqlite" if settings.DATABASE_URL.startswith("sqlite") else "configured",
         "database_backend": engine.dialect.name,
-        "production_database_supported": settings.APP_ENV != "production" or engine.dialect.name == "postgresql",
+        "production_database_supported": settings.APP_ENV != "production"
+        or engine.dialect.name == "postgresql",
         "database_healthy": database_ok,
-        "llm_configured": bool(settings.ANTHROPIC_API_KEY),
-        "llm_model": settings.ANTHROPIC_MODEL,
+        "llm_configured": bool(settings.llm_api_key),
+        "llm_model": settings.llm_model_name,
         "integrations": {
             "meta_webhooks": meta_cloud.webhook_configured,
             "meta_access": bool(tenant_setting("META_ACCESS_TOKEN")),
-            "meta_whatsapp": bool(tenant_setting("META_ACCESS_TOKEN") and tenant_setting("META_WHATSAPP_PHONE_NUMBER_ID")),
-            "meta_instagram": bool(tenant_setting("META_ACCESS_TOKEN") and tenant_setting("META_INSTAGRAM_PAGE_ID")),
+            "meta_whatsapp": bool(
+                tenant_setting("META_ACCESS_TOKEN")
+                and tenant_setting("META_WHATSAPP_PHONE_NUMBER_ID")
+            ),
+            "meta_instagram": bool(
+                tenant_setting("META_ACCESS_TOKEN") and tenant_setting("META_INSTAGRAM_PAGE_ID")
+            ),
             "telegram": bool(tenant_setting("TELEGRAM_BOT_TOKEN")),
-            "razorpay": razorpay_gateway.configured and bool(tenant_setting("RAZORPAY_WEBHOOK_SECRET")),
+            "razorpay": razorpay_gateway.configured
+            and bool(tenant_setting("RAZORPAY_WEBHOOK_SECRET")),
             "shiprocket": shiprocket.configured,
         },
     }
@@ -278,17 +341,23 @@ def readiness_check() -> dict:
     with SessionLocal() as db:
         active_tenant = db.query(TenantORM).filter_by(id=current_tenant_id.get()).first()
         from db.inventory_models import ProductORM
+
         catalog_count = db.query(ProductORM).filter(ProductORM.is_active.is_(True)).count()
     checks = {
         "database": health_check()["database_healthy"],
         "postgresql": settings.APP_ENV != "production" or engine.dialect.name == "postgresql",
         "tenant_encryption": bool(settings.TENANT_ENCRYPTION_KEY),
         "pii_encryption": bool(settings.PII_ENCRYPTION_KEY),
-        "live_llm": bool(settings.ANTHROPIC_API_KEY),
-        "seller_auth": bool((active_tenant and active_tenant.api_key_hash) or
-                             (current_tenant_id.get() == "default" and settings.SELLER_API_TOKEN)),
-        "meta": meta_cloud.webhook_configured and bool(
-            tenant_setting("META_ACCESS_TOKEN") and tenant_setting("META_WHATSAPP_PHONE_NUMBER_ID") and tenant_setting("META_INSTAGRAM_PAGE_ID")
+        "live_llm": bool(settings.llm_api_key),
+        "seller_auth": bool(
+            (active_tenant and active_tenant.api_key_hash)
+            or (current_tenant_id.get() == "default" and settings.SELLER_API_TOKEN)
+        ),
+        "meta": meta_cloud.webhook_configured
+        and bool(
+            tenant_setting("META_ACCESS_TOKEN")
+            and tenant_setting("META_WHATSAPP_PHONE_NUMBER_ID")
+            and tenant_setting("META_INSTAGRAM_PAGE_ID")
         ),
         "razorpay": razorpay_gateway.configured and bool(tenant_setting("RAZORPAY_WEBHOOK_SECRET")),
         "shiprocket": shiprocket.configured,
@@ -300,7 +369,12 @@ def readiness_check() -> dict:
     if catalog_count == 0:
         warnings["catalog_empty"] = True
     ready = all(checks.values()) if settings.APP_ENV == "production" else checks["database"]
-    result = {"ready": ready, "environment": settings.APP_ENV, "checks": checks, "warnings": warnings}
+    result = {
+        "ready": ready,
+        "environment": settings.APP_ENV,
+        "checks": checks,
+        "warnings": warnings,
+    }
     if not ready:
         raise HTTPException(status_code=503, detail=result)
     return result
@@ -317,9 +391,13 @@ def check_llm(_seller: None = Depends(require_seller_access)) -> dict:
 
 @app.get("/llm/status", tags=["system"])
 def llm_status(_seller: None = Depends(require_seller_access)) -> dict:
-    return {"configured": bool(settings.ANTHROPIC_API_KEY), "model": settings.ANTHROPIC_MODEL,
-            "client_ready": claude_client.client_ready,
-            "last_error": claude_client.last_error}
+    return {
+        "configured": bool(settings.llm_api_key),
+        "provider": settings.LLM_PROVIDER,
+        "model": settings.llm_model_name,
+        "client_ready": claude_client.client_ready,
+        "last_error": claude_client.last_error,
+    }
 
 
 web_dir = Path(__file__).resolve().parent.parent / "web"

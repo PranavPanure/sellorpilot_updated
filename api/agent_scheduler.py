@@ -1,4 +1,5 @@
 """Periodic proactive inventory and Instagram catalog synchronization."""
+
 import asyncio
 import json
 import logging
@@ -40,10 +41,21 @@ def sync_instagram_media(media: list[dict], session_factory=SessionLocal) -> int
                 continue
             matched += 1
             stock.posted_on_instagram = True
-            if stock.quantity == 0 and not db.query(InventoryAlertORM).filter_by(
-                    product_id=product.id, type="posted_but_out_of_stock", resolved=False).first():
-                db.add(InventoryAlertORM(product_id=product.id, type="posted_but_out_of_stock",
-                    message=f"{product.name} is posted on Instagram but has no stock.", resolved=False, created_at=utcnow()))
+            if (
+                stock.quantity == 0
+                and not db.query(InventoryAlertORM)
+                .filter_by(product_id=product.id, type="posted_but_out_of_stock", resolved=False)
+                .first()
+            ):
+                db.add(
+                    InventoryAlertORM(
+                        product_id=product.id,
+                        type="posted_but_out_of_stock",
+                        message=f"{product.name} is posted on Instagram but has no stock.",
+                        resolved=False,
+                        created_at=utcnow(),
+                    )
+                )
         db.commit()
     return matched
 
@@ -54,37 +66,83 @@ def _sweep_and_dispatch_inventory(app) -> int:
             product = db.query(ProductORM).filter_by(id=stock.product_id, is_active=True).first()
             if not product:
                 continue
-            target_type = "posted_but_out_of_stock" if stock.quantity == 0 and stock.posted_on_instagram else (
-                "low_stock" if 0 < stock.quantity <= stock.low_stock_threshold else None)
-            if target_type and not db.query(InventoryAlertORM).filter_by(
-                    product_id=stock.product_id, type=target_type, resolved=False).first():
-                db.add(InventoryAlertORM(product_id=stock.product_id, type=target_type,
-                    message=(f"{product.name} is posted on Instagram but has no stock." if target_type == "posted_but_out_of_stock"
-                             else f"{product.name} has {stock.quantity} units remaining."),
-                    resolved=False, created_at=utcnow()))
+            target_type = (
+                "posted_but_out_of_stock"
+                if stock.quantity == 0 and stock.posted_on_instagram
+                else ("low_stock" if 0 < stock.quantity <= stock.low_stock_threshold else None)
+            )
+            if (
+                target_type
+                and not db.query(InventoryAlertORM)
+                .filter_by(product_id=stock.product_id, type=target_type, resolved=False)
+                .first()
+            ):
+                db.add(
+                    InventoryAlertORM(
+                        product_id=stock.product_id,
+                        type=target_type,
+                        message=(
+                            f"{product.name} is posted on Instagram but has no stock."
+                            if target_type == "posted_but_out_of_stock"
+                            else f"{product.name} has {stock.quantity} units remaining."
+                        ),
+                        resolved=False,
+                        created_at=utcnow(),
+                    )
+                )
             if stock.quantity > stock.low_stock_threshold:
-                for alert in db.query(InventoryAlertORM).filter(
-                    InventoryAlertORM.product_id == stock.product_id,
-                    InventoryAlertORM.type == "low_stock", InventoryAlertORM.resolved.is_(False)).all():
+                for alert in (
+                    db.query(InventoryAlertORM)
+                    .filter(
+                        InventoryAlertORM.product_id == stock.product_id,
+                        InventoryAlertORM.type == "low_stock",
+                        InventoryAlertORM.resolved.is_(False),
+                    )
+                    .all()
+                ):
                     alert.resolved = True
                     alert.resolved_at = utcnow()
         db.commit()
 
-        pending = db.query(InventoryAlertORM).filter(
-            InventoryAlertORM.resolved.is_(False), InventoryAlertORM.dispatched_at.is_(None)).all()
+        pending = (
+            db.query(InventoryAlertORM)
+            .filter(
+                InventoryAlertORM.resolved.is_(False), InventoryAlertORM.dispatched_at.is_(None)
+            )
+            .all()
+        )
         count = 0
         for alert in pending:
-            action = app.state.orchestrator.process_event(Event(type="low_stock", payload={"product_id": alert.product_id}))
+            action = app.state.orchestrator.process_event(
+                Event(type="low_stock", payload={"product_id": alert.product_id})
+            )
             if action.escalate:
-                db.add(WebhookOutboxORM(event_key=f"inventory-alert:{alert.id}",
-                    event_type="seller_escalation", payload=json.dumps({
-                        "conversation_id": None, "message_id": f"inventory-{alert.id}",
-                        "reason": action.escalation_reason or action.response_text,
-                    })))
+                db.add(
+                    WebhookOutboxORM(
+                        event_key=f"inventory-alert:{alert.id}",
+                        event_type="seller_escalation",
+                        payload=json.dumps(
+                            {
+                                "conversation_id": None,
+                                "message_id": f"inventory-{alert.id}",
+                                "reason": action.escalation_reason or action.response_text,
+                            }
+                        ),
+                    )
+                )
             alert.dispatched_at = utcnow()
             count += 1
         db.commit()
         return count
+
+
+def _tenant_ids() -> list[str]:
+    all_tenants_token = current_tenant_id.set("*")
+    try:
+        with SessionLocal() as db:
+            return [row.id for row in db.query(TenantORM.id).all()]
+    finally:
+        current_tenant_id.reset(all_tenants_token)
 
 
 async def agent_scheduler(app) -> None:
@@ -93,18 +151,18 @@ async def agent_scheduler(app) -> None:
     while True:
         await asyncio.sleep(60)
         now = asyncio.get_running_loop().time()
-        all_tenants_token = current_tenant_id.set("*")
-        try:
-            with SessionLocal() as db:
-                tenant_ids = [row.id for row in db.query(TenantORM.id).all()]
-        finally:
-            current_tenant_id.reset(all_tenants_token)
+        tenant_ids = await asyncio.to_thread(_tenant_ids)
         for tenant_id in tenant_ids:
             poll_instagram = now - last_instagram_poll >= settings.INSTAGRAM_POLL_SECONDS
             run_retention = now - last_retention_sweep >= 86400
             try:
-                await asyncio.to_thread(_run_tenant_sweep, app, tenant_id, poll_instagram,
-                                        settings.CUSTOMER_DATA_RETENTION_DAYS if run_retention else 0)
+                await asyncio.to_thread(
+                    _run_tenant_sweep,
+                    app,
+                    tenant_id,
+                    poll_instagram,
+                    settings.CUSTOMER_DATA_RETENTION_DAYS if run_retention else 0,
+                )
             except MetaProviderError:
                 logger.info("Instagram sync unavailable for tenant %s.", tenant_id)
             except Exception:
@@ -120,6 +178,7 @@ def _run_tenant_sweep(app, tenant_id: str, poll_instagram: bool, retention_days:
         _sweep_and_dispatch_inventory(app)
         if retention_days > 0:
             from api.routes_privacy import anonymize_expired_customer_data
+
             anonymize_expired_customer_data(db, retention_days)
         if poll_instagram:
             media = meta_cloud.recent_instagram_media()
@@ -129,8 +188,11 @@ def _run_tenant_sweep(app, tenant_id: str, poll_instagram: bool, retention_days:
             from agents.inventory.factory import get_inventory_service_for_tenant
             from agents.inventory.shopify_provider import ShopifyInventoryService
             from agents.inventory.woocommerce_provider import WooCommerceInventoryService
+
             service = get_inventory_service_for_tenant(tenant_id, db=db)
             if isinstance(service, (ShopifyInventoryService, WooCommerceInventoryService)):
                 service.reconcile_catalog()
         except Exception as exc:
-            logger.warning("Scheduled catalog reconciliation failed for tenant %s: %s", tenant_id, exc)
+            logger.warning(
+                "Scheduled catalog reconciliation failed for tenant %s: %s", tenant_id, exc
+            )

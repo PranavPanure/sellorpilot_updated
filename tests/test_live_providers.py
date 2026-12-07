@@ -40,15 +40,25 @@ def test_razorpay_payment_link_request_is_tied_to_internal_order(monkeypatch):
     monkeypatch.setattr(settings, "RAZORPAY_KEY_ID", "rzp-test")
     monkeypatch.setattr(settings, "RAZORPAY_KEY_SECRET", "secret")
     calls = []
+
     class Response:
-        def raise_for_status(self): pass
-        def json(self): return {"id": "plink_1", "short_url": "https://rzp.io/pay/1", "amount": 1200}
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"id": "plink_1", "short_url": "https://rzp.io/pay/1", "amount": 1200}
+
     def post(url, **kwargs):
         calls.append((url, kwargs))
         return Response()
+
     monkeypatch.setattr("core.payments.httpx.post", post)
-    result = RazorpayGateway().create_payment_link(internal_order_id="SP-ORDER-1", amount_paise=1200,
-        description="1 x Product", customer_phone="9876543210")
+    result = RazorpayGateway().create_payment_link(
+        internal_order_id="SP-ORDER-1",
+        amount_paise=1200,
+        description="1 x Product",
+        customer_phone="9876543210",
+    )
     assert result["short_url"].startswith("https://")
     assert calls[0][0].endswith("/payment_links")
     assert calls[0][1]["json"]["reference_id"] == "SP-ORDER-1"
@@ -72,7 +82,9 @@ def test_razorpay_create_order_sends_minor_units_and_server_credentials(monkeypa
         return Response()
 
     monkeypatch.setattr("core.payments.httpx.post", post)
-    result = RazorpayGateway().create_order(internal_order_id="SP-260101-ABC123", amount_paise=290000)
+    result = RazorpayGateway().create_order(
+        internal_order_id="SP-260101-ABC123", amount_paise=290000
+    )
     assert result["id"] == "order_test"
     assert calls[0][0] == "https://api.razorpay.com/v1/orders"
     assert calls[0][1]["auth"] == ("rzp_test_key", "test-secret")
@@ -89,11 +101,33 @@ def test_meta_webhook_signature_and_message_normalization(monkeypatch):
     assert client.verify_signature(body, signature)
     assert not client.verify_signature(body + b"!", signature)
 
-    messages = client.incoming_messages({"entry": [{"changes": [{"value": {"messages": [
-        {"id": "wamid.1", "from": "919000000000", "text": {"body": "Is the moonstone ring in stock?"}},
-    ]}}], "messaging": [{"sender": {"id": "ig-user"}, "message": {"mid": "ig.1", "text": "Hello"}}]}]})
+    messages = client.incoming_messages(
+        {
+            "entry": [
+                {
+                    "changes": [
+                        {
+                            "value": {
+                                "messages": [
+                                    {
+                                        "id": "wamid.1",
+                                        "from": "919000000000",
+                                        "text": {"body": "Is the moonstone ring in stock?"},
+                                    },
+                                ]
+                            }
+                        }
+                    ],
+                    "messaging": [
+                        {"sender": {"id": "ig-user"}, "message": {"mid": "ig.1", "text": "Hello"}}
+                    ],
+                }
+            ]
+        }
+    )
     assert [(message.channel, message.message_id) for message in messages] == [
-        ("whatsapp", "wamid.1"), ("instagram", "ig.1"),
+        ("whatsapp", "wamid.1"),
+        ("instagram", "ig.1"),
     ]
 
 
@@ -147,10 +181,21 @@ def test_shiprocket_authentication_and_adhoc_order_contract(monkeypatch):
     monkeypatch.setattr("core.shipping.httpx.post", post)
     client = ShiprocketClient()
     result = client.create_order(
-        order_id="SP-260101-ABC123", customer_name="Asha Rao", phone="9876543210",
-        email="asha@example.test", address="10 Garden Lane", city="Jaipur", state="Rajasthan",
-        postal_code="302001", product_name="Ceramic Planter", quantity=2,
-        unit_price=1200, length_cm=10, breadth_cm=10, height_cm=12, weight_kg=0.8,
+        order_id="SP-260101-ABC123",
+        customer_name="Asha Rao",
+        phone="9876543210",
+        email="asha@example.test",
+        address="10 Garden Lane",
+        city="Jaipur",
+        state="Rajasthan",
+        postal_code="302001",
+        product_name="Ceramic Planter",
+        quantity=2,
+        unit_price=1200,
+        length_cm=10,
+        breadth_cm=10,
+        height_cm=12,
+        weight_kg=0.8,
     )
     assert result["shipment_id"] == 12345
     assert calls[0][0].endswith("/auth/login")
@@ -164,9 +209,14 @@ def test_shiprocket_authentication_and_adhoc_order_contract(monkeypatch):
 async def test_meta_webhook_acknowledges_after_persisting_outbox(monkeypatch):
     body = b"{}"
     scope = {
-        "type": "http", "method": "POST", "path": "/webhooks/meta",
-        "headers": [], "query_string": b"", "scheme": "https",
-        "server": ("sellerpilot.test", 443), "client": ("meta", 443),
+        "type": "http",
+        "method": "POST",
+        "path": "/webhooks/meta",
+        "headers": [],
+        "query_string": b"",
+        "scheme": "https",
+        "server": ("sellerpilot.test", 443),
+        "client": ("meta", 443),
         "http_version": "1.1",
     }
 
@@ -175,19 +225,36 @@ async def test_meta_webhook_acknowledges_after_persisting_outbox(monkeypatch):
 
     request = Request(scope, receive)
     message = IncomingMessage(
-        message_id="wamid.duplicate", customer_id="customer", channel="whatsapp", text="Hi",
+        message_id="wamid.duplicate",
+        customer_id="customer",
+        channel="whatsapp",
+        text="Hi",
     )
+
     class FakeDB:
-        def __init__(self): self.rows = []
-        def add(self, row): self.rows.append(row)
-        def commit(self): pass
-        def rollback(self): pass
+        def __init__(self):
+            self.rows = []
+
+        def add(self, row):
+            self.rows.append(row)
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
 
     db = FakeDB()
     sent = []
     monkeypatch.setattr(routes_meta.meta_cloud, "verify_signature", lambda *_: True)
     monkeypatch.setattr(routes_meta.meta_cloud, "incoming_messages", lambda _: [message])
     monkeypatch.setattr(routes_meta.meta_cloud, "send_text", lambda *args: sent.append(args))
+    monkeypatch.setattr(
+        "core.queue.webhook_queue.enqueue",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("Meta messages use the outbox only")
+        ),
+    )
     result = await routes_meta.receive_meta_webhook(request, "sha256=verified", db)
     assert result == {"received": 1, "queued": 1, "statuses_updated": 0}
     assert db.rows[0].event_type == "meta_message"
@@ -200,13 +267,21 @@ def test_production_llm_never_returns_deterministic_caption_without_live_client(
         brand_voice_profile=BrandVoiceProfile(tone_descriptors=[], emoji_style="minimal"),
         llm_client=ClaudeClient(api_key=""),
     )
-    product = Product(id="p-1", name="Silver Ring", price=100, category="Rings",
-                      material="Silver", description="Handmade ring")
+    product = Product(
+        id="p-1",
+        name="Silver Ring",
+        price=100,
+        category="Rings",
+        material="Silver",
+        description="Handmade ring",
+    )
     with pytest.raises(LLMUnavailableError):
         agent.generate_caption(CaptionRequest(product=product))
 
 
-def test_llm_connection_endpoint_returns_a_clear_service_unavailable_without_credentials(monkeypatch):
+def test_llm_connection_endpoint_returns_a_clear_service_unavailable_without_credentials(
+    monkeypatch,
+):
     monkeypatch.setattr(settings, "APP_ENV", "production")
     monkeypatch.setattr(settings, "USE_MOCKS", False)
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")

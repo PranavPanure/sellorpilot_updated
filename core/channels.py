@@ -118,11 +118,9 @@ class MetaChannel:
     async def parse_inbound(self, request: Request, **kwargs: Any) -> list[IncomingMessage]:
         body = await request.body()
         import json
+
         payload = json.loads(body)
-        return [
-            msg for msg in meta_cloud.incoming_messages(payload)
-            if msg.channel == self.name
-        ]
+        return [msg for msg in meta_cloud.incoming_messages(payload) if msg.channel == self.name]
 
     def send_text(self, recipient_id: str, text: str) -> dict[str, Any]:
         return meta_cloud.send_text(self.name, recipient_id, text)
@@ -173,7 +171,6 @@ class MetaChannel:
             }
 
 
-
 class WebsiteChannel:
     """Channel adapter for Website chat sessions."""
 
@@ -187,6 +184,7 @@ class WebsiteChannel:
     async def parse_inbound(self, request: Request, **kwargs: Any) -> list[IncomingMessage]:
         body = await request.body()
         import json
+
         payload = json.loads(body)
         return [IncomingMessage.model_validate(payload)]
 
@@ -252,21 +250,30 @@ class TelegramChannel:
                         pass
                     if attempt < retries - 1:
                         sleep_time = min(retry_after, 5)
-                        logger.warning("Telegram rate limit hit. Retrying after %s seconds (attempt %s/%s)", sleep_time, attempt + 1, retries)
+                        logger.warning(
+                            "Telegram rate limit hit. Retrying after %s seconds (attempt %s/%s)",
+                            sleep_time,
+                            attempt + 1,
+                            retries,
+                        )
                         time.sleep(sleep_time)
                         continue
-                    raise TelegramProviderError(f"Telegram rate limit exceeded: retry after {retry_after}s")
+                    raise TelegramProviderError(
+                        f"Telegram rate limit exceeded: retry after {retry_after}s"
+                    )
 
                 response.raise_for_status()
                 data = response.json()
                 if not data.get("ok"):
-                    desc = data.get("description", "Unknown error")
+                    desc = _redact_token(data.get("description", "Unknown error"))
                     raise TelegramProviderError(f"Telegram API {method} error: {desc}")
                 return data
             except httpx.HTTPError as exc:
                 clean_msg = _redact_token(str(exc))
                 if attempt == retries - 1:
-                    raise TelegramProviderError(f"Telegram {method} request failed: {clean_msg}") from None
+                    raise TelegramProviderError(
+                        f"Telegram {method} request failed: {clean_msg}"
+                    ) from None
                 time.sleep(1)
 
         raise TelegramProviderError(f"Telegram {method} failed after {retries} retries.")
@@ -279,11 +286,13 @@ class TelegramChannel:
         if not header:
             return False
         import secrets
+
         return secrets.compare_digest(header, expected)
 
     async def parse_inbound(self, request: Request, **kwargs: Any) -> list[IncomingMessage]:
         body = await request.body()
         import json
+
         payload = json.loads(body)
         messages: list[IncomingMessage] = []
 
@@ -296,18 +305,25 @@ class TelegramChannel:
                 return []
 
             chat_id = str(chat.get("id"))
-            text = message_obj.get("text", "")
+            text = str(message_obj.get("text") or message_obj.get("caption") or "").strip()
             msg_id = str(message_obj.get("message_id"))
+            has_media = any(
+                message_obj.get(key) for key in ("photo", "document", "voice", "video", "sticker")
+            )
+            if has_media and not text:
+                text = "[media]"
 
             if text and chat_id:
-                messages.append(IncomingMessage(
-                    message_id=msg_id,
-                    customer_id=chat_id,
-                    channel="telegram",
-                    text=text,
-                    has_media=bool(message_obj.get("photo") or message_obj.get("document")),
-                    timestamp=utcnow(),
-                ))
+                messages.append(
+                    IncomingMessage(
+                        message_id=msg_id,
+                        customer_id=chat_id,
+                        channel="telegram",
+                        text=text,
+                        has_media=has_media,
+                        timestamp=utcnow(),
+                    )
+                )
         return messages
 
     def send_text(self, recipient_id: str, text: str) -> dict[str, Any]:
@@ -320,6 +336,39 @@ class TelegramChannel:
             }
             last_result = self._post("sendMessage", payload)
         return last_result
+
+    def send_text_with_reply_markup(
+        self,
+        recipient_id: str,
+        text: str,
+        reply_markup: dict[str, Any],
+    ) -> dict[str, Any]:
+        chunks = split_telegram_message(text, limit=4096)
+        for chunk in chunks[:-1]:
+            self._post("sendMessage", {"chat_id": recipient_id, "text": chunk})
+        final_chunk = chunks[-1] if chunks else text
+        return self._post(
+            "sendMessage",
+            {
+                "chat_id": recipient_id,
+                "text": final_chunk,
+                "reply_markup": reply_markup,
+            },
+        )
+
+    def send_contact_request(self, recipient_id: str, text: str) -> dict[str, Any]:
+        return self.send_text_with_reply_markup(
+            recipient_id,
+            text,
+            {
+                "keyboard": [[{"text": "Share phone number", "request_contact": True}]],
+                "resize_keyboard": True,
+                "one_time_keyboard": True,
+            },
+        )
+
+    def remove_reply_keyboard(self, recipient_id: str, text: str) -> dict[str, Any]:
+        return self.send_text_with_reply_markup(recipient_id, text, {"remove_keyboard": True})
 
     def send_buttons(
         self,
@@ -363,7 +412,9 @@ class TelegramChannel:
         }
         return self._post("sendMessage", payload)
 
-    def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> dict[str, Any]:
+    def answer_callback_query(
+        self, callback_query_id: str, text: str | None = None
+    ) -> dict[str, Any]:
         """Acknowledge a Telegram button callback query so the loading spinner stops."""
         payload: dict[str, Any] = {"callback_query_id": callback_query_id}
         if text:
@@ -371,7 +422,9 @@ class TelegramChannel:
         try:
             return self._post("answerCallbackQuery", payload)
         except Exception as exc:
-            logger.warning("Could not answer Telegram callback query %s: %s", callback_query_id, exc)
+            logger.warning(
+                "Could not answer Telegram callback query %s: %s", callback_query_id, exc
+            )
             return {"ok": False}
 
     def reply_window_rules(self, conversation: ConversationORM) -> dict[str, Any]:

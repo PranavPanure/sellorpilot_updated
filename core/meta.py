@@ -32,7 +32,8 @@ class MetaCloudAPI:
 
     @staticmethod
     def _graph_url(resource: str) -> str:
-        return f"https://graph.facebook.com/{tenant_setting('META_GRAPH_API_VERSION')}/{resource}"
+        version = tenant_setting("META_GRAPH_API_VERSION") or settings.META_GRAPH_API_VERSION
+        return f"https://graph.facebook.com/{version}/{resource}"
 
     def send_text(self, channel: str, recipient_id: str, text: str) -> dict[str, Any]:
         access_token = tenant_setting("META_ACCESS_TOKEN")
@@ -43,8 +44,13 @@ class MetaCloudAPI:
             if not phone_number_id:
                 raise MetaProviderError("WhatsApp phone number ID is not configured.")
             resource = f"{phone_number_id}/messages"
-            payload = {"messaging_product": "whatsapp", "recipient_type": "individual",
-                       "to": recipient_id, "type": "text", "text": {"preview_url": False, "body": text}}
+            payload = {
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "to": recipient_id,
+                "type": "text",
+                "text": {"preview_url": False, "body": text},
+            }
         elif channel == "instagram":
             page_id = tenant_setting("META_INSTAGRAM_PAGE_ID")
             if not page_id:
@@ -57,7 +63,8 @@ class MetaCloudAPI:
             response = httpx.post(
                 self._graph_url(resource),
                 headers={"Authorization": f"Bearer {access_token}"},
-                json=payload, timeout=15,
+                json=payload,
+                timeout=15,
             )
             response.raise_for_status()
             return response.json()
@@ -93,14 +100,25 @@ class MetaCloudAPI:
         elif parameters:
             if isinstance(parameters, list):
                 template["components"] = [
-                    {"type": "body", "parameters": [{"type": "text", "text": str(p)[:1000]} for p in parameters]}
+                    {
+                        "type": "body",
+                        "parameters": [{"type": "text", "text": str(p)[:1000]} for p in parameters],
+                    }
                 ]
             elif isinstance(parameters, dict):
                 template["components"] = [
-                    {"type": "body", "parameters": [{"type": "text", "text": f"{k}: {v}"[:1000]} for k, v in parameters.items()]}
+                    {
+                        "type": "body",
+                        "parameters": [
+                            {"type": "text", "text": f"{k}: {v}"[:1000]}
+                            for k, v in parameters.items()
+                        ],
+                    }
                 ]
         elif body_text:
-            template["components"] = [{"type": "body", "parameters": [{"type": "text", "text": body_text[:1000]}]}]
+            template["components"] = [
+                {"type": "body", "parameters": [{"type": "text", "text": body_text[:1000]}]}
+            ]
 
         payload = {
             "messaging_product": "whatsapp",
@@ -120,16 +138,18 @@ class MetaCloudAPI:
         except (httpx.HTTPError, ValueError) as exc:
             raise MetaProviderError("WhatsApp template delivery failed.") from exc
 
-
     def recent_instagram_media(self, limit: int = 100) -> list[dict[str, Any]]:
         access_token = tenant_setting("META_ACCESS_TOKEN")
         page_id = tenant_setting("META_INSTAGRAM_PAGE_ID")
         if not access_token or not page_id:
             raise MetaProviderError("Instagram credentials are not configured.")
         try:
-            response = httpx.get(self._graph_url(f"{page_id}/media"),
+            response = httpx.get(
+                self._graph_url(f"{page_id}/media"),
                 headers={"Authorization": f"Bearer {access_token}"},
-                params={"fields": "id,caption,media_type,permalink,timestamp", "limit": limit}, timeout=15)
+                params={"fields": "id,caption,media_type,permalink,timestamp", "limit": limit},
+                timeout=15,
+            )
             response.raise_for_status()
             return response.json().get("data", [])
         except (httpx.HTTPError, ValueError) as exc:
@@ -142,16 +162,22 @@ class MetaCloudAPI:
         if not access_token or not page_id:
             raise MetaProviderError("Instagram credentials are not configured.")
         try:
-            create = httpx.post(self._graph_url(f"{page_id}/media"),
+            create = httpx.post(
+                self._graph_url(f"{page_id}/media"),
                 headers={"Authorization": f"Bearer {access_token}"},
-                data={"image_url": image_url, "caption": caption}, timeout=20)
+                data={"image_url": image_url, "caption": caption},
+                timeout=20,
+            )
             create.raise_for_status()
             container_id = create.json().get("id")
             if not container_id:
                 raise MetaProviderError("Instagram did not return a media container.")
-            publish = httpx.post(self._graph_url(f"{page_id}/media_publish"),
+            publish = httpx.post(
+                self._graph_url(f"{page_id}/media_publish"),
                 headers={"Authorization": f"Bearer {access_token}"},
-                data={"creation_id": container_id}, timeout=20)
+                data={"creation_id": container_id},
+                timeout=20,
+            )
             publish.raise_for_status()
             media_id = publish.json().get("id")
             if not media_id:
@@ -170,16 +196,27 @@ class MetaCloudAPI:
                 value = change.get("value", {})
                 for message in value.get("messages", []):
                     text = message.get("text", {}).get("body")
-                    is_media = bool(message.get("image") or message.get("video") or message.get("audio") or message.get("document") or message.get("sticker"))
+                    is_media = bool(
+                        message.get("image")
+                        or message.get("video")
+                        or message.get("audio")
+                        or message.get("document")
+                        or message.get("sticker")
+                    )
                     if not text and is_media:
                         text = "Customer sent a media attachment."
                     sender = message.get("from")
                     message_id = message.get("id")
                     if text and sender and message_id:
-                        result.append(IncomingMessage(
-                            message_id=message_id, customer_id=sender, channel="whatsapp", text=text,
-                            has_media=is_media,
-                        ))
+                        result.append(
+                            IncomingMessage(
+                                message_id=message_id,
+                                customer_id=sender,
+                                channel="whatsapp",
+                                text=text,
+                                has_media=is_media,
+                            )
+                        )
             # Instagram professional account messaging webhook shape.
             for event in entry.get("messaging", []):
                 message = event.get("message", {})
@@ -191,10 +228,15 @@ class MetaCloudAPI:
                 if not text and is_media:
                     text = "Customer sent a media attachment."
                 if text and sender and message_id and not message.get("is_echo"):
-                    result.append(IncomingMessage(
-                        message_id=message_id, customer_id=sender, channel="instagram", text=text,
-                        has_media=is_media,
-                    ))
+                    result.append(
+                        IncomingMessage(
+                            message_id=message_id,
+                            customer_id=sender,
+                            channel="instagram",
+                            text=text,
+                            has_media=is_media,
+                        )
+                    )
         return result
 
 

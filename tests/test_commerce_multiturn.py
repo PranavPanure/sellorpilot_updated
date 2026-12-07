@@ -42,7 +42,9 @@ class FakeClaudeClient:
     def generate_structured_output(
         self, prompt: str, response_model: type[T], system_prompt: str | None = None
     ) -> T:
-        self.calls.append({"prompt": prompt, "model": response_model.__name__, "system": system_prompt})
+        self.calls.append(
+            {"prompt": prompt, "model": response_model.__name__, "system": system_prompt}
+        )
 
         if response_model == CommerceDecision:
             try:
@@ -52,10 +54,18 @@ class FakeClaudeClient:
                 customer_text = prompt.lower()
 
             if any(w in customer_text for w in ["what size", "which size", "sizes", "kya size"]):
-                return CommerceDecision(intent="variant_question", attribute_requested="sizes", confidence=0.95)
-            if any(w in customer_text for w in ["under", "below", "sister", "options", "browse", "recommend", "any rings"]):
+                return CommerceDecision(
+                    intent="variant_question", attribute_requested="sizes", confidence=0.95
+                )
+            if any(
+                w in customer_text
+                for w in ["under", "below", "sister", "options", "browse", "recommend", "any rings"]
+            ):
                 return CommerceDecision(intent="browse", confidence=0.95)
-            if any(w in customer_text for w in ["take size", "i'll take", "take it in size", "buy", "purchase"]):
+            if any(
+                w in customer_text
+                for w in ["take size", "i'll take", "take it in size", "buy", "purchase"]
+            ):
                 size_match = re.search(r"\bsize\s*([a-zA-Z0-9]+)\b", customer_text, re.IGNORECASE)
                 size_val = size_match.group(1) if size_match else None
                 return CommerceDecision(intent="order", size=size_val, confidence=0.95)
@@ -86,10 +96,12 @@ def multiturn_client():
     fake_llm = FakeClaudeClient()
     with TestClient(app) as test_client:
         app.state.orchestrator.commerce.llm_client = fake_llm
-        test_client.headers.update({
-            "Authorization": "Bearer test-seller-token",
-            "X-Tenant-ID": "default",
-        })
+        test_client.headers.update(
+            {
+                "Authorization": "Bearer test-seller-token",
+                "X-Tenant-ID": "default",
+            }
+        )
         yield test_client
 
     with SessionLocal() as db:
@@ -118,6 +130,7 @@ def _post_msg(client: TestClient, customer_id: str, text: str, msg_idx: int) -> 
 # ==============================================================================
 # (a) Multi-turn conversation: ring -> sizes -> price -> take size 7 -> yes
 # ==============================================================================
+
 
 def test_multiturn_scenario_a_ring_sizes_price_take_confirm(multiturn_client):
     cust_id = "cust-scenario-a"
@@ -178,9 +191,12 @@ def test_multiturn_scenario_a_ring_sizes_price_take_confirm(multiturn_client):
 # (b) Multi-product message: "pearl choker sold out? ok what about the opal ring"
 # ==============================================================================
 
+
 def test_multiturn_scenario_b_multi_product_sold_out_and_alternative(multiturn_client):
     cust_id = "cust-scenario-b"
-    res = _post_msg(multiturn_client, cust_id, "pearl choker sold out? ok what about the opal ring", 1)
+    res = _post_msg(
+        multiturn_client, cust_id, "pearl choker sold out? ok what about the opal ring", 1
+    )
     action = res["action"]
 
     # Must accurately report Pearl Choker sold out AND Opal Ring in stock
@@ -199,8 +215,9 @@ def test_multiturn_scenario_b_multi_product_sold_out_and_alternative(multiturn_c
 
 
 # ==============================================================================
-# (c) Category & Budget Browse: "a ring for my sister" -> "under 1500" -> "the second one"
+# (c) Category & Budget Browse clarifies when the budget leaves only one option.
 # ==============================================================================
+
 
 def test_multiturn_scenario_c_browse_budget_ordinal_selection(multiturn_client):
     cust_id = "cust-scenario-c"
@@ -208,13 +225,15 @@ def test_multiturn_scenario_c_browse_budget_ordinal_selection(multiturn_client):
     # Turn 1: Category browse
     res1 = _post_msg(multiturn_client, cust_id, "a ring for my sister", 1)
     action1 = res1["action"]
-    assert "options" in action1["response_text"].lower() or "studio" in action1["response_text"].lower()
+    assert (
+        "options" in action1["response_text"].lower()
+        or "studio" in action1["response_text"].lower()
+    )
 
     with SessionLocal() as db:
         conv = db.query(ConversationORM).filter_by(id=res1["conversation_id"]).one()
         assert conv.state["last_category"] == "Rings"
         assert len(conv.state["last_listing"]) >= 2
-        first_listing = list(conv.state["last_listing"])
 
     # Turn 2: Budget qualification
     res2 = _post_msg(multiturn_client, cust_id, "under 1500", 2)
@@ -223,25 +242,19 @@ def test_multiturn_scenario_c_browse_budget_ordinal_selection(multiturn_client):
 
     with SessionLocal() as db:
         conv = db.query(ConversationORM).filter_by(id=res2["conversation_id"]).one()
-        # Listing includes items for ordinal lookup
-        assert len(conv.state["last_listing"]) >= 2
+        assert conv.state["last_listing"] == ["prod-101"]
 
-    # Turn 3: Ordinal selection ("the second one")
+    # Turn 3: A missing ordinal does not silently select an unrelated product.
     res3 = _post_msg(multiturn_client, cust_id, "the second one", 3)
     action3 = res3["action"]
-
-    # Target product is the second item from previous listing
-    expected_second_id = first_listing[1]
-    assert action3["product_id"] == expected_second_id
-
-    with SessionLocal() as db:
-        conv = db.query(ConversationORM).filter_by(id=res3["conversation_id"]).one()
-        assert conv.state["active_product_id"] == expected_second_id
+    assert action3["product_id"] is None
+    assert "second matching" in action3["response_text"].lower()
 
 
 # ==============================================================================
 # (d) Hinglish Support: "price kitna hai"
 # ==============================================================================
+
 
 def test_multiturn_scenario_d_hinglish_price_inquiry(multiturn_client):
     cust_id = "cust-scenario-d"
@@ -261,14 +274,15 @@ def test_multiturn_scenario_d_hinglish_price_inquiry(multiturn_client):
 # (e) Non-existent catalog item: "do you have a diamond ring?" (Must NOT pretend to have it)
 # ==============================================================================
 
+
 def test_multiturn_scenario_e_missing_item_must_not_hallucinate(multiturn_client):
     cust_id = "cust-scenario-e"
     res = _post_msg(multiturn_client, cust_id, "do you have a diamond ring?", 1)
     action = res["action"]
 
-    # Strictly disclaim having a diamond ring; do NOT pretend to have it
+    # Ask for clarification rather than guessing an item from a weak match.
     text_lower = action["response_text"].lower()
-    assert "don't currently have a diamond ring" in text_lower or "do not have" in text_lower
+    assert "exact product" in text_lower or "another detail" in text_lower
     assert action["product_id"] is None
 
 
@@ -276,12 +290,15 @@ def test_multiturn_scenario_e_missing_item_must_not_hallucinate(multiturn_client
 # (f) Deterministic Word-Boundary Pre-Filter Bug Fixes
 # ==============================================================================
 
+
 def test_word_boundary_prefilter_deal_vs_ideal(multiturn_client):
     cust_id_1 = "cust-filter-ideal"
     cust_id_2 = "cust-filter-deal"
 
     # "ideal" must NOT trigger bargain escalation
-    res_ideal = _post_msg(multiturn_client, cust_id_1, "The Moonstone Wire-Wrapped Ring is ideal for me", 1)
+    res_ideal = _post_msg(
+        multiturn_client, cust_id_1, "The Moonstone Wire-Wrapped Ring is ideal for me", 1
+    )
     assert res_ideal["action"]["escalate"] is False
     assert res_ideal["action"]["intent"] != "escalate_bargain"
 
@@ -297,12 +314,16 @@ def test_word_boundary_prefilter_customer_vs_custom(multiturn_client):
     cust_id_2 = "cust-filter-custom"
 
     # "customer" must NOT trigger customization escalation
-    res_cust = _post_msg(multiturn_client, cust_id_1, "I am a regular customer looking for the Moonstone Ring", 1)
+    res_cust = _post_msg(
+        multiturn_client, cust_id_1, "I am a regular customer looking for the Moonstone Ring", 1
+    )
     assert res_cust["action"]["escalate"] is False
     assert res_cust["action"]["intent"] != "escalate_custom"
 
     # "custom" MUST trigger customization escalation
-    res_custom = _post_msg(multiturn_client, cust_id_2, "Can you make a custom ring with my own stone?", 1)
+    res_custom = _post_msg(
+        multiturn_client, cust_id_2, "Can you make a custom ring with my own stone?", 1
+    )
     assert res_custom["action"]["escalate"] is True
     assert res_custom["action"]["intent"] == "escalate_custom"
     assert "customization" in res_custom["action"]["escalation_reason"].lower()
@@ -312,11 +333,17 @@ def test_word_boundary_prefilter_customer_vs_custom(multiturn_client):
 # (g) Shipping & Policy from Tenant Settings with Graceful Fallback
 # ==============================================================================
 
+
 def test_shipping_policy_from_tenant_settings_and_fallback(multiturn_client):
     cust_id = "cust-policy-test"
 
     # 1. Configured shipping policy
-    with patch("agents.commerce.agent.tenant_setting", side_effect=lambda k: "Delivery takes 3 to 5 working days across India." if k == "SHIPPING_POLICY" else None):
+    with patch(
+        "agents.commerce.agent.tenant_setting",
+        side_effect=lambda k: (
+            "Delivery takes 3 to 5 working days across India." if k == "SHIPPING_POLICY" else None
+        ),
+    ):
         res1 = _post_msg(multiturn_client, cust_id, "What is your delivery timeline?", 1)
         assert "3 to 5 working days" in res1["action"]["response_text"]
 

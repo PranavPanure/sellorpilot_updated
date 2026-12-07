@@ -21,7 +21,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.exc import IntegrityError
 from core.schemas import AgentAction, Event, IncomingMessage, Intent
@@ -37,7 +37,13 @@ from core.llm_budget import (
 )
 from core.notifications import notify_new_escalation
 from db.base import get_db
-from db.conversation_models import ConversationORM, MessageORM, OrderORM, ConversationNoteORM, CannedReplyORM
+from db.conversation_models import (
+    ConversationORM,
+    MessageORM,
+    OrderORM,
+    ConversationNoteORM,
+    CannedReplyORM,
+)
 from db.agent_models import WebhookOutboxORM
 from db.pii import customer_lookup_hash
 from db.tenant_scope import current_tenant_id
@@ -58,13 +64,22 @@ def _duplicate_message_response(db: Session, message_id: str) -> dict[str, Any] 
     reply = db.query(MessageORM).filter(MessageORM.message_id == f"reply-{message_id}").first()
     order_match = re.search(r"\bSP-[A-Z0-9-]+\b", reply.text if reply else "")
     return {
-        "status": "already_processed", "conversation_id": existing_message.conversation_id,
+        "status": "already_processed",
+        "conversation_id": existing_message.conversation_id,
         "message_id": message_id,
-        "action": ({"response_text": reply.text, "intent": reply.intent,
-                    "product_id": reply.product_id, "escalate": reply.escalated,
-                    "escalation_reason": reply.escalation_reason,
-                    "confidence": reply.confidence,
-                    "order_id": order_match.group(0) if order_match else None} if reply else None),
+        "action": (
+            {
+                "response_text": reply.text,
+                "intent": reply.intent,
+                "product_id": reply.product_id,
+                "escalate": reply.escalated,
+                "escalation_reason": reply.escalation_reason,
+                "confidence": reply.confidence,
+                "order_id": order_match.group(0) if order_match else None,
+            }
+            if reply
+            else None
+        ),
         "reply_message_id": reply.message_id if reply else None,
         "delivery_status": reply.delivery_status if reply else None,
         "notice": "Duplicate message ignored; the original reply is included.",
@@ -86,7 +101,6 @@ class TemplateMessagePayload(BaseModel):
     components: list[dict[str, Any]] | None = None
     parameters: list[str] | dict[str, Any] | None = None
     body_text: str | None = None
-
 
 
 class AttentionUpdatePayload(BaseModel):
@@ -127,7 +141,9 @@ def compute_conversation_sla(conversation: ConversationORM) -> dict[str, Any]:
     if conversation.resolved_at is not None:
         return {
             "target_minutes": sla_minutes,
-            "escalated_at": conversation.escalated_at.isoformat() if conversation.escalated_at else None,
+            "escalated_at": conversation.escalated_at.isoformat()
+            if conversation.escalated_at
+            else None,
             "expires_at": None,
             "remaining_seconds": None,
             "is_breached": False,
@@ -173,8 +189,11 @@ def _send_channel_reply(conversation: ConversationORM, text: str) -> dict[str, A
     if conversation.opted_out:
         raise HTTPException(status_code=409, detail="This customer has opted out of messages.")
     channel = get_channel(conversation.channel)
-    if conversation.channel == "whatsapp" and conversation.last_customer_message_at and \
-            utcnow() - conversation.last_customer_message_at > timedelta(hours=24):
+    if (
+        conversation.channel == "whatsapp"
+        and conversation.last_customer_message_at
+        and utcnow() - conversation.last_customer_message_at > timedelta(hours=24)
+    ):
         return meta_cloud.send_whatsapp_template(conversation.customer_id, text)
     return channel.send_text(conversation.customer_id, text)
 
@@ -186,7 +205,9 @@ def handle_webhook_message(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     if msg.message_id == "unverified":
-        raise HTTPException(status_code=404, detail="Legacy unverified webhook route is not available.")
+        raise HTTPException(
+            status_code=404, detail="Legacy unverified webhook route is not available."
+        )
     return process_incoming_message(msg, request, db)
 
 
@@ -203,7 +224,11 @@ def handle_incoming_message(
 
 def process_incoming_message(msg: IncomingMessage, request: Request, db: Session) -> dict[str, Any]:
     """Ingest website messages; Meta messages enter through its signed webhook."""
-    if request.url.path not in ("/webhooks/meta", "/webhook/message") and not request.url.path.startswith("/webhooks/telegram") and msg.channel not in ("website", "telegram"):
+    if (
+        request.url.path not in ("/webhooks/meta", "/webhook/message")
+        and not request.url.path.startswith("/webhooks/telegram")
+        and msg.channel not in ("website", "telegram")
+    ):
         raise HTTPException(status_code=403, detail="Public chat only accepts website messages.")
     if msg.channel == "website":
         session_secret = msg.customer_id.removeprefix("web-")
@@ -212,12 +237,16 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
     # Scope an untrusted provider/browser message ID to its verified sender and channel.
     # This prevents a public website visitor from replaying another customer's ID and
     # receiving that customer's cached reply.
-    scoped_id = hashlib.sha256(f"{current_tenant_id.get()}|{msg.channel}|{msg.customer_id}|{msg.message_id}".encode()).hexdigest()
+    scoped_id = hashlib.sha256(
+        f"{current_tenant_id.get()}|{msg.channel}|{msg.customer_id}|{msg.message_id}".encode()
+    ).hexdigest()
     msg = msg.model_copy(update={"message_id": f"msg-{scoped_id}"})
     # 1. Idempotency Check: Prevent duplicate processing if message_id exists
     duplicate = _duplicate_message_response(db, msg.message_id)
     if duplicate:
-        logger.info("Message %s already processed; returning cached conversation context.", msg.message_id)
+        logger.info(
+            "Message %s already processed; returning cached conversation context.", msg.message_id
+        )
         return duplicate
 
     # 2. Resolve or Create Conversation Thread
@@ -243,16 +272,23 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
         db.add(conversation)
         db.flush()  # Allocate conversation.id
         from core.metrics import metrics_collector
+
         metrics_collector.record_conversation()
 
-    previous_messages = (db.query(MessageORM).filter(
-        MessageORM.conversation_id == conversation.id
-    ).order_by(MessageORM.timestamp.desc()).limit(6).all())
-    msg = msg.model_copy(update={
-        "conversation_context": "\n".join(
-            f"{m.sender}: {m.text}" for m in reversed(previous_messages)
-        )
-    })
+    previous_messages = (
+        db.query(MessageORM)
+        .filter(MessageORM.conversation_id == conversation.id)
+        .order_by(MessageORM.timestamp.desc())
+        .limit(6)
+        .all()
+    )
+    msg = msg.model_copy(
+        update={
+            "conversation_context": "\n".join(
+                f"{m.sender}: {m.text}" for m in reversed(previous_messages)
+            )
+        }
+    )
 
     # 3. Store Incoming Customer Message
     customer_msg_record = MessageORM(
@@ -278,17 +314,33 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
 
     conversation.last_customer_message_at = msg.timestamp
     command = msg.text.strip().lower()
-    if msg.channel == "whatsapp" and command in {"stop", "unsubscribe", "opt out", "opt-out", "end"}:
+    if msg.channel == "whatsapp" and command in {
+        "stop",
+        "unsubscribe",
+        "opt out",
+        "opt-out",
+        "end",
+    }:
         conversation.opted_out = True
         db.commit()
-        return {"status": "success", "conversation_id": conversation.id,
-                "reply_message_id": None, "action": None, "opted_out": True}
+        return {
+            "status": "success",
+            "conversation_id": conversation.id,
+            "reply_message_id": None,
+            "action": None,
+            "opted_out": True,
+        }
     if msg.channel == "whatsapp" and command in {"start", "unstop", "subscribe"}:
         conversation.opted_out = False
     elif msg.channel == "whatsapp" and conversation.opted_out:
         db.commit()
-        return {"status": "success", "conversation_id": conversation.id,
-                "reply_message_id": None, "action": None, "opted_out": True}
+        return {
+            "status": "success",
+            "conversation_id": conversation.id,
+            "reply_message_id": None,
+            "action": None,
+            "opted_out": True,
+        }
 
     if conversation.bot_paused:
         conversation.updated_at = utcnow()
@@ -304,7 +356,9 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
 
     # Verify conversation monthly quota and subscription status
     is_new_thread = len(previous_messages) == 0
-    can_proceed, reason = consume_conversation_budget(db, tenant_id, is_new_conversation=is_new_thread)
+    can_proceed, reason = consume_conversation_budget(
+        db, tenant_id, is_new_conversation=is_new_thread
+    )
     if not can_proceed:
         conversation.bot_paused = True
         conversation.escalation_reason = f"Plan limit reached or subscription inactive ({reason})."
@@ -327,7 +381,9 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
         try:
             _send_channel_reply(conversation, customer_notice)
         except Exception:
-            logger.warning("Could not send limit notice to customer on channel %s", conversation.channel)
+            logger.warning(
+                "Could not send limit notice to customer on channel %s", conversation.channel
+            )
         return {
             "status": "limit_exceeded",
             "conversation_id": conversation.id,
@@ -340,58 +396,140 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
 
     # 4. Dispatch Event to LangGraph Orchestrator
     orchestrator = getattr(request.app.state, "orchestrator", None)
+    inventory_service = getattr(request.app.state, "inventory_service", None)
 
     order_match = re.search(r"\bSP-[A-Z0-9-]+\b", msg.text.upper())
     conv_state_dict = dict(conversation.state) if conversation.state else {}
     is_tracking_inquiry = bool(order_match) or (
-        bool(re.search(r"\b(where\s+is\s+my\s+order|track\s+(?:my\s+)?order|order\s+status|delivery\s+status)\b", msg.text.lower()))
+        bool(
+            re.search(
+                r"\b(where\s+is\s+my\s+order|track\s+(?:my\s+)?order|order\s+status|delivery\s+status)\b",
+                msg.text.lower(),
+            )
+        )
         and bool(conv_state_dict.get("active_order_id"))
     )
 
     if msg.has_media:
-        result = AgentAction(agent="commerce", intent=Intent.other,
+        result = AgentAction(
+            agent="commerce",
+            intent=Intent.other,
             response_text="Thanks for sharing that. I've sent the image or attachment to our team so they can take a closer look.",
-            escalate=True, escalation_reason="Customer sent media that needs human review.", confidence=1.0)
+            escalate=True,
+            escalation_reason="Customer sent media that needs human review.",
+            confidence=1.0,
+        )
     elif is_tracking_inquiry:
-        order_id_to_check = order_match.group(0) if order_match else conv_state_dict.get("active_order_id")
-        owned_order = db.query(OrderORM).filter(
-            OrderORM.order_id == order_id_to_check, OrderORM.customer_id_hash == customer_hash
-        ).first()
+        order_id_to_check = (
+            order_match.group(0) if order_match else conv_state_dict.get("active_order_id")
+        )
+        owned_order = (
+            db.query(OrderORM)
+            .filter(
+                OrderORM.order_id == order_id_to_check, OrderORM.customer_id_hash == customer_hash
+            )
+            .first()
+        )
         if owned_order:
             live_status = owned_order.status.replace("_", " ")
             if owned_order.awb_code and shiprocket.configured:
                 try:
                     tracking = shiprocket.track_awb(owned_order.awb_code)
                     tracking_data = tracking.get("tracking_data", tracking)
-                    live_status = (tracking_data.get("shipment_status") or tracking_data.get("current_status")
-                                   or live_status)
+                    live_status = (
+                        tracking_data.get("shipment_status")
+                        or tracking_data.get("current_status")
+                        or live_status
+                    )
                 except ShippingProviderError:
-                    logger.info("Live tracking unavailable for order %s; using stored fulfillment status.", owned_order.order_id)
+                    logger.info(
+                        "Live tracking unavailable for order %s; using stored fulfillment status.",
+                        owned_order.order_id,
+                    )
             tracking_text = f"Order {owned_order.order_id} is {live_status}."
             if owned_order.tracking_url:
                 tracking_text += f" Track it here: {owned_order.tracking_url}"
             elif owned_order.awb_code:
                 tracking_text += f" Your tracking number is {owned_order.awb_code}."
-            elif owned_order.status in ("pending_payment", "awaiting_payment") and owned_order.payment_url:
+            elif (
+                owned_order.status in ("pending_payment", "awaiting_payment")
+                and owned_order.payment_url
+            ):
                 tracking_text += f" Complete your payment here: {owned_order.payment_url}"
-            result = AgentAction(agent="commerce", intent=Intent.shipping_query,
-                product_id=owned_order.product_id, response_text=tracking_text, confidence=1.0)
+            result = AgentAction(
+                agent="commerce",
+                intent=Intent.shipping_query,
+                product_id=owned_order.product_id,
+                response_text=tracking_text,
+                confidence=1.0,
+            )
         else:
-            result = AgentAction(agent="commerce", intent=Intent.shipping_query,
+            result = AgentAction(
+                agent="commerce",
+                intent=Intent.shipping_query,
                 response_text="I couldn't find that order in this conversation. Please check the order ID or ask our team for help.",
-                escalate=True, escalation_reason="Order tracking could not be matched to the verified customer.", confidence=1.0)
+                escalate=True,
+                escalation_reason="Order tracking could not be matched to the verified customer.",
+                confidence=1.0,
+            )
     elif not consume_llm_budget(db):
         result = AgentAction(
-            agent="commerce", intent=Intent.other,
+            agent="commerce",
+            intent=Intent.other,
             response_text="Thanks for reaching out. Our team has your message and a person will reply as soon as possible.",
-            escalate=True, escalation_reason="Daily AI response limit reached; human follow-up required.",
+            escalate=True,
+            escalation_reason="Daily AI response limit reached; human follow-up required.",
             confidence=1.0,
         )
     else:
         if not orchestrator:
-            raise HTTPException(status_code=500, detail="Orchestrator not initialized on app state.")
+            raise HTTPException(
+                status_code=500, detail="Orchestrator not initialized on app state."
+            )
+        from agents.inventory.factory import get_inventory_service_for_tenant
+
+        inventory_service = get_inventory_service_for_tenant(
+            tenant_id,
+            session_factory=sessionmaker(bind=db.get_bind(), expire_on_commit=False),
+            db=db,
+        )
+        if settings.USE_MOCKS:
+            from core.mocks import MockInventoryService
+
+            injected_inventory = getattr(request.app.state, "inventory_service", None)
+            if injected_inventory is not None and not isinstance(
+                injected_inventory, MockInventoryService
+            ):
+                inventory_service = injected_inventory
         conv_state = dict(conversation.state) if conversation.state else {}
-        event = Event(type="new_dm", payload={"message": msg.model_dump(), "state": conv_state})
+
+        def lookup_verified_order(order_id: str) -> dict | None:
+            order = (
+                db.query(OrderORM)
+                .filter(
+                    OrderORM.order_id == order_id,
+                    OrderORM.customer_id_hash == customer_hash,
+                )
+                .first()
+            )
+            if not order:
+                return None
+            return {
+                "order_id": order.order_id,
+                "status": order.status.replace("_", " "),
+                "tracking_url": order.tracking_url,
+                "tracking_number": order.awb_code,
+            }
+
+        event = Event(
+            type="new_dm",
+            payload={
+                "message": msg.model_dump(),
+                "state": conv_state,
+                "inventory_service": inventory_service,
+                "order_lookup": lookup_verified_order,
+            },
+        )
         result = orchestrator.process_event(event)
 
     if not isinstance(result, AgentAction):
@@ -406,30 +544,53 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
     # If actively collecting name, phone, address, or PIN, do not place the order yet.
     if pending_q in {"checkout_name", "checkout_phone", "checkout_address", "checkout_pin"}:
         pass
-    elif checkout_step == "ready_to_create_order" or (result.intent.value == "order_request" and result.product_id):
+    elif checkout_step == "ready_to_create_order" or (
+        result.intent.value == "order_request" and result.product_id
+    ):
         name = updated_state.get("checkout_name")
-        phone = updated_state.get("checkout_phone") or (msg.customer_id if msg.channel == "whatsapp" else None)
+        phone = updated_state.get("checkout_phone") or (
+            msg.customer_id if msg.channel == "whatsapp" else None
+        )
         address = updated_state.get("checkout_address")
         pin = updated_state.get("checkout_pin")
         product_id = result.product_id or updated_state.get("active_product_id")
         quantity = result.quantity or updated_state.get("quantity", 1)
+        selected_size = updated_state.get("size")
+        variant_id = None
+        if selected_size and product_id:
+            selected_variant = next(
+                (
+                    variant
+                    for variant in inventory_service.find_variants(product_id)
+                    if variant.size
+                    and str(variant.size).casefold() == str(selected_size).casefold()
+                ),
+                None,
+            )
+            variant_id = selected_variant.id if selected_variant else None
 
-        idempotency_key = f"chat-{conversation.id}-{product_id}-{pin or 'nopin'}-{phone or 'nophone'}"
+        idempotency_key = (
+            f"chat-{conversation.id}-{product_id}-{pin or 'nopin'}-{phone or 'nophone'}"
+        )
 
         try:
             if name and phone and address and pin:
                 order_dict = place_order_record(
-                    db, request.app.state.inventory_service,
+                    db,
+                    inventory_service,
                     customer_id=msg.customer_id,
                     product_id=product_id,
                     quantity=quantity,
+                    variant_id=variant_id,
                     customer_name=name,
                     customer_phone=phone,
                     shipping_address=address,
                     postal_code=pin,
                     idempotency_key=idempotency_key,
                 )
-                order_obj = db.query(OrderORM).filter(OrderORM.order_id == order_dict["order_id"]).one()
+                order_obj = (
+                    db.query(OrderORM).filter(OrderORM.order_id == order_dict["order_id"]).one()
+                )
                 ttl = tenant_setting("ORDER_EXPIRY_MINUTES") or settings.ORDER_EXPIRY_MINUTES
 
                 if razorpay_gateway.configured and tenant_setting("RAZORPAY_WEBHOOK_SECRET"):
@@ -464,40 +625,72 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
                 updated_state["pending_question"] = "awaiting_payment"
                 updated_state["checkout_step"] = "awaiting_payment"
                 updated_state["active_order_id"] = order_obj.order_id
-                escalate_flag = not (razorpay_gateway.configured and tenant_setting("RAZORPAY_WEBHOOK_SECRET"))
-                result = result.model_copy(update={
-                    "order_id": order_obj.order_id,
-                    "response_text": resp_text,
-                    "conversation_state": updated_state,
-                    "escalate": escalate_flag or result.escalate,
-                    "escalation_reason": ("Order placed awaiting offline payment confirmation." if escalate_flag else result.escalation_reason),
-                })
+                escalate_flag = not (
+                    razorpay_gateway.configured and tenant_setting("RAZORPAY_WEBHOOK_SECRET")
+                )
+                result = result.model_copy(
+                    update={
+                        "order_id": order_obj.order_id,
+                        "response_text": resp_text,
+                        "conversation_state": updated_state,
+                        "escalate": escalate_flag or result.escalate,
+                        "escalation_reason": (
+                            "Order placed awaiting offline payment confirmation."
+                            if escalate_flag
+                            else result.escalation_reason
+                        ),
+                    }
+                )
             elif razorpay_gateway.configured and tenant_setting("RAZORPAY_WEBHOOK_SECRET"):
-                order = place_dm_order_record(db, request.app.state.inventory_service,
-                    customer_id=msg.customer_id, customer_phone=phone,
-                    product_id=product_id, quantity=quantity)
-                result = result.model_copy(update={
-                    "order_id": order["order_id"],
-                    "response_text": f"I have reserved {quantity} x {order.get('product_name', 'item')} for you (Order ID: {order['order_id']})! Please complete your payment using this link: {order['payment_url']} to confirm your order.",
-                })
+                order = place_dm_order_record(
+                    db,
+                    inventory_service,
+                    customer_id=msg.customer_id,
+                    customer_phone=phone,
+                    product_id=product_id,
+                    quantity=quantity,
+                    variant_id=variant_id,
+                )
+                result = result.model_copy(
+                    update={
+                        "order_id": order["order_id"],
+                        "response_text": f"I have reserved {quantity} x {order.get('product_name', 'item')} for you (Order ID: {order['order_id']})! Please complete your payment using this link: {order['payment_url']} to confirm your order.",
+                    }
+                )
             else:
-                order = place_order_record(db, request.app.state.inventory_service,
-                    customer_id=msg.customer_id, product_id=product_id, quantity=quantity)
-                result = result.model_copy(update={
-                    "order_id": order["order_id"],
-                    "response_text": f"I found {order['product_name']}. To secure it, please continue with your store's secure checkout.",
-                })
+                order = place_order_record(
+                    db,
+                    inventory_service,
+                    customer_id=msg.customer_id,
+                    product_id=product_id,
+                    quantity=quantity,
+                    variant_id=variant_id,
+                )
+                result = result.model_copy(
+                    update={
+                        "order_id": order["order_id"],
+                        "response_text": f"I found {order['product_name']}. To secure it, please continue with your store's secure checkout.",
+                    }
+                )
         except (HTTPException, PaymentProviderError) as exc:
             if isinstance(exc, PaymentProviderError):
                 detail, status_code = "Secure payment link is temporarily unavailable.", 502
             else:
                 detail, status_code = exc.detail, exc.status_code
             detail = detail.get("message", str(detail)) if isinstance(detail, dict) else str(detail)
-            result = result.model_copy(update={
-                "intent": Intent.order_request if status_code in (422, 502) else Intent.stock_query,
-                "order_id": None,
-                "response_text": (f"I found the requested item for your order. Please use your store's secure checkout to provide your delivery address and complete the purchase.{(' ' + tenant_setting('STORE_CHECKOUT_URL')) if tenant_setting('STORE_CHECKOUT_URL') else ' I can ask the store team to help you with checkout.'}" if status_code in (422, 502) else detail),
-            })
+            result = result.model_copy(
+                update={
+                    "intent": Intent.order_request
+                    if status_code in (422, 502)
+                    else Intent.stock_query,
+                    "order_id": None,
+                    "response_text": (
+                        f"I found the requested item for your order. Please use your store's secure checkout to provide your delivery address and complete the purchase.{(' ' + tenant_setting('STORE_CHECKOUT_URL')) if tenant_setting('STORE_CHECKOUT_URL') else ' I can ask the store team to help you with checkout.'}"
+                        if status_code in (422, 502)
+                        else detail
+                    ),
+                }
+            )
 
     # 5. Store Outgoing Agent Response
     agent_msg_record = MessageORM(
@@ -528,11 +721,19 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
         conversation.escalation_reason = result.escalation_reason or "Human review requested."
         escalation_key = f"escalation:{msg.message_id}"
         if not db.query(WebhookOutboxORM).filter_by(event_key=escalation_key).first():
-            db.add(WebhookOutboxORM(
-                event_key=escalation_key, event_type="seller_escalation",
-                payload=json.dumps({"conversation_id": conversation.id, "message_id": msg.message_id,
-                                    "reason": conversation.escalation_reason}),
-            ))
+            db.add(
+                WebhookOutboxORM(
+                    event_key=escalation_key,
+                    event_type="seller_escalation",
+                    payload=json.dumps(
+                        {
+                            "conversation_id": conversation.id,
+                            "message_id": msg.message_id,
+                            "reason": conversation.escalation_reason,
+                        }
+                    ),
+                )
+            )
         try:
             notify_new_escalation(
                 conversation_id=conversation.id,
@@ -541,7 +742,9 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
                 reason=conversation.escalation_reason,
             )
         except Exception:
-            logger.warning("Direct seller escalation notification failed; worker will retry from outbox.")
+            logger.warning(
+                "Direct seller escalation notification failed; worker will retry from outbox."
+            )
     try:
         db.commit()
     except IntegrityError:
@@ -562,7 +765,9 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
 @router.get("/conversations")
 def list_conversations(
     customer_id: Optional[str] = Query(None, description="Filter by customer ID"),
-    channel: Optional[str] = Query(None, description="Filter by channel ('instagram' or 'whatsapp')"),
+    channel: Optional[str] = Query(
+        None, description="Filter by channel ('instagram' or 'whatsapp')"
+    ),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     _seller: None = Depends(require_seller_access),
@@ -571,11 +776,16 @@ def list_conversations(
     """List customer conversations with message counts and latest activity."""
     query = db.query(ConversationORM)
     if customer_id:
-        query = query.filter(ConversationORM.customer_id_hash == customer_lookup_hash(customer_id, current_tenant_id.get()))
+        query = query.filter(
+            ConversationORM.customer_id_hash
+            == customer_lookup_hash(customer_id, current_tenant_id.get())
+        )
     if channel:
         query = query.filter(ConversationORM.channel == channel)
 
-    conversations = query.order_by(ConversationORM.updated_at.desc()).offset(offset).limit(limit).all()
+    conversations = (
+        query.order_by(ConversationORM.updated_at.desc()).offset(offset).limit(limit).all()
+    )
 
     results = []
     for conv in conversations:
@@ -587,79 +797,114 @@ def list_conversations(
         )
         msg_count = db.query(MessageORM).filter(MessageORM.conversation_id == conv.id).count()
 
-        results.append({
-            "id": conv.id,
-            "customer_id": conv.customer_id,
-            "channel": conv.channel,
-            "message_count": msg_count,
-            "last_message": last_msg.text if last_msg else None,
-            "last_message_sender": last_msg.sender if last_msg else None,
-            "last_updated": conv.updated_at.isoformat(),
-            "created_at": conv.created_at.isoformat(),
-            "needs_attention": conv.resolved_at is None and db.query(MessageORM).filter(
-                MessageORM.conversation_id == conv.id, MessageORM.escalated.is_(True)
-            ).count() > 0,
-            "assigned_to": conv.assigned_to,
-            "delivery_failed": db.query(MessageORM).filter(
-                MessageORM.conversation_id == conv.id, MessageORM.delivery_status == "failed"
-            ).count() > 0,
-        })
+        results.append(
+            {
+                "id": conv.id,
+                "customer_id": conv.customer_id,
+                "channel": conv.channel,
+                "message_count": msg_count,
+                "last_message": last_msg.text if last_msg else None,
+                "last_message_sender": last_msg.sender if last_msg else None,
+                "last_updated": conv.updated_at.isoformat(),
+                "created_at": conv.created_at.isoformat(),
+                "needs_attention": conv.resolved_at is None
+                and db.query(MessageORM)
+                .filter(MessageORM.conversation_id == conv.id, MessageORM.escalated.is_(True))
+                .count()
+                > 0,
+                "assigned_to": conv.assigned_to,
+                "delivery_failed": db.query(MessageORM)
+                .filter(
+                    MessageORM.conversation_id == conv.id, MessageORM.delivery_status == "failed"
+                )
+                .count()
+                > 0,
+            }
+        )
 
     return results
 
 
 @router.get("/conversations/attention")
-def list_attention_queue(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
-                         _seller: None = Depends(require_seller_access),
-                         db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    conversations = db.query(ConversationORM).filter(
-        ConversationORM.resolved_at.is_(None),
-        or_(
-            ConversationORM.escalated_at.isnot(None),
-            ConversationORM.id.in_(db.query(MessageORM.conversation_id).filter(MessageORM.escalated.is_(True))),
-        ),
-    ).order_by(ConversationORM.updated_at.desc()).offset(offset).limit(limit).all()
+def list_attention_queue(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    _seller: None = Depends(require_seller_access),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    conversations = (
+        db.query(ConversationORM)
+        .filter(
+            ConversationORM.resolved_at.is_(None),
+            or_(
+                ConversationORM.escalated_at.isnot(None),
+                ConversationORM.id.in_(
+                    db.query(MessageORM.conversation_id).filter(MessageORM.escalated.is_(True))
+                ),
+            ),
+        )
+        .order_by(ConversationORM.updated_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
     result = []
     for conversation in conversations:
-        escalated_msgs = db.query(MessageORM).filter_by(
-            conversation_id=conversation.id, escalated=True
-        ).order_by(MessageORM.timestamp.desc()).all()
+        escalated_msgs = (
+            db.query(MessageORM)
+            .filter_by(conversation_id=conversation.id, escalated=True)
+            .order_by(MessageORM.timestamp.desc())
+            .all()
+        )
         latest_escalated = escalated_msgs[0] if escalated_msgs else None
         reasons = [m.escalation_reason for m in escalated_msgs if m.escalation_reason]
         if not reasons and conversation.escalation_reason:
             reasons = [conversation.escalation_reason]
         if not reasons:
             reasons = ["Human review requested."]
-        primary_reason = conversation.escalation_reason or (latest_escalated.escalation_reason if latest_escalated else "Human review requested.")
+        primary_reason = conversation.escalation_reason or (
+            latest_escalated.escalation_reason if latest_escalated else "Human review requested."
+        )
         sla = compute_conversation_sla(conversation)
         meta_window = compute_meta_messaging_window(conversation)
-        notes_count = db.query(ConversationNoteORM).filter_by(conversation_id=conversation.id).count()
+        notes_count = (
+            db.query(ConversationNoteORM).filter_by(conversation_id=conversation.id).count()
+        )
 
-        result.append({
-            "conversation_id": conversation.id,
-            "customer_id": conversation.customer_id,
-            "channel": conversation.channel,
-            "assigned_to": conversation.assigned_to,
-            "reason": primary_reason,
-            "reasons": reasons,
-            "last_message": latest_escalated.text if latest_escalated else "",
-            "updated_at": conversation.updated_at.isoformat(),
-            "created_at": conversation.created_at.isoformat(),
-            "bot_paused": conversation.bot_paused,
-            "bot_paused_at": conversation.bot_paused_at.isoformat() if conversation.bot_paused_at else None,
-            "bot_paused_by": conversation.bot_paused_by,
-            "escalated_at": conversation.escalated_at.isoformat() if conversation.escalated_at else None,
-            "sla": sla,
-            "meta_window": meta_window,
-            "notes_count": notes_count,
-        })
+        result.append(
+            {
+                "conversation_id": conversation.id,
+                "customer_id": conversation.customer_id,
+                "channel": conversation.channel,
+                "assigned_to": conversation.assigned_to,
+                "reason": primary_reason,
+                "reasons": reasons,
+                "last_message": latest_escalated.text if latest_escalated else "",
+                "updated_at": conversation.updated_at.isoformat(),
+                "created_at": conversation.created_at.isoformat(),
+                "bot_paused": conversation.bot_paused,
+                "bot_paused_at": conversation.bot_paused_at.isoformat()
+                if conversation.bot_paused_at
+                else None,
+                "bot_paused_by": conversation.bot_paused_by,
+                "escalated_at": conversation.escalated_at.isoformat()
+                if conversation.escalated_at
+                else None,
+                "sla": sla,
+                "meta_window": meta_window,
+                "notes_count": notes_count,
+            }
+        )
     return result
 
 
 @router.patch("/conversations/{conversation_id}/attention")
-def update_attention(conversation_id: int, payload: AttentionUpdatePayload,
-                     _seller: None = Depends(require_seller_access),
-                     db: Session = Depends(get_db)) -> dict[str, Any]:
+def update_attention(
+    conversation_id: int,
+    payload: AttentionUpdatePayload,
+    _seller: None = Depends(require_seller_access),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     conversation = db.query(ConversationORM).filter_by(id=conversation_id).first()
     if not conversation:
         raise HTTPException(status_code=404, detail="Conversation not found.")
@@ -826,7 +1071,9 @@ def create_canned_reply(
         shortcut = f"/{shortcut}"
     existing = db.query(CannedReplyORM).filter(CannedReplyORM.shortcut == shortcut).first()
     if existing:
-        raise HTTPException(status_code=409, detail=f"Canned reply with shortcut '{shortcut}' already exists.")
+        raise HTTPException(
+            status_code=409, detail=f"Canned reply with shortcut '{shortcut}' already exists."
+        )
     reply = CannedReplyORM(
         shortcut=shortcut,
         title=payload.title.strip(),
@@ -864,11 +1111,15 @@ def update_canned_reply(
         shortcut = payload.shortcut.strip()
         if not shortcut.startswith("/"):
             shortcut = f"/{shortcut}"
-        clash = db.query(CannedReplyORM).filter(
-            CannedReplyORM.shortcut == shortcut, CannedReplyORM.id != reply_id
-        ).first()
+        clash = (
+            db.query(CannedReplyORM)
+            .filter(CannedReplyORM.shortcut == shortcut, CannedReplyORM.id != reply_id)
+            .first()
+        )
         if clash:
-            raise HTTPException(status_code=409, detail=f"Canned reply with shortcut '{shortcut}' already exists.")
+            raise HTTPException(
+                status_code=409, detail=f"Canned reply with shortcut '{shortcut}' already exists."
+            )
         reply.shortcut = shortcut
     if payload.title is not None:
         reply.title = payload.title.strip()
@@ -978,16 +1229,23 @@ def get_conversation_history(
 
 
 @router.post("/conversations/{conversation_id}/messages/{message_id}/retry")
-def retry_message_delivery(conversation_id: int, message_id: str,
-                           _seller: None = Depends(require_seller_access),
-                           db: Session = Depends(get_db)) -> dict[str, str]:
+def retry_message_delivery(
+    conversation_id: int,
+    message_id: str,
+    _seller: None = Depends(require_seller_access),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
     """Retry an unsent customer reply from the seller inbox."""
     conversation = db.query(ConversationORM).filter(ConversationORM.id == conversation_id).first()
-    message = db.query(MessageORM).filter(
-        MessageORM.conversation_id == conversation_id,
-        MessageORM.message_id == message_id,
-        MessageORM.sender.in_(["agent", "seller"]),
-    ).first()
+    message = (
+        db.query(MessageORM)
+        .filter(
+            MessageORM.conversation_id == conversation_id,
+            MessageORM.message_id == message_id,
+            MessageORM.sender.in_(["agent", "seller"]),
+        )
+        .first()
+    )
     if not conversation or not message:
         raise HTTPException(status_code=404, detail="Reply not found.")
     if message.delivery_status != "failed":
@@ -1006,9 +1264,12 @@ def retry_message_delivery(conversation_id: int, message_id: str,
 
 
 @router.post("/conversations/{conversation_id}/reply")
-def send_seller_reply(conversation_id: int, payload: SellerReplyPayload,
-                      _seller: None = Depends(require_seller_access),
-                      db: Session = Depends(get_db)) -> dict[str, str]:
+def send_seller_reply(
+    conversation_id: int,
+    payload: SellerReplyPayload,
+    _seller: None = Depends(require_seller_access),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
     conversation = db.query(ConversationORM).filter(ConversationORM.id == conversation_id).first()
     if not conversation:
         raise HTTPException(status_code=404, detail="Conversation not found.")
@@ -1028,7 +1289,9 @@ def send_seller_reply(conversation_id: int, payload: SellerReplyPayload,
         if conversation.channel == "whatsapp" and (payload.is_template or payload.template_name):
             chosen_template = payload.template_name or tenant_setting("WHATSAPP_APPROVED_TEMPLATE")
             if not chosen_template:
-                raise HTTPException(status_code=422, detail="An approved WhatsApp template name is required.")
+                raise HTTPException(
+                    status_code=422, detail="An approved WhatsApp template name is required."
+                )
             try:
                 response = meta_cloud.send_whatsapp_template(
                     recipient_id=conversation.customer_id,
@@ -1059,15 +1322,24 @@ def send_seller_reply(conversation_id: int, payload: SellerReplyPayload,
             db.add(message)
             conversation.updated_at = utcnow()
             db.commit()
-            return {"status": "sent", "message_id": message.message_id, "text": message.text, "is_template": True}
+            return {
+                "status": "sent",
+                "message_id": message.message_id,
+                "text": message.text,
+                "is_template": True,
+            }
         raise HTTPException(
             status_code=422,
-            detail=meta_window["reason"] or "Meta 24-hour messaging window has closed. The customer must message first."
+            detail=meta_window["reason"]
+            or "Meta 24-hour messaging window has closed. The customer must message first.",
         )
 
     message = MessageORM(
-        conversation_id=conversation.id, message_id=f"seller-{token_hex(12)}",
-        sender="seller", text=text, timestamp=utcnow(),
+        conversation_id=conversation.id,
+        message_id=f"seller-{token_hex(12)}",
+        sender="seller",
+        text=text,
+        timestamp=utcnow(),
         delivery_status="sent" if conversation.channel == "website" else "pending",
     )
     if conversation.channel in ("instagram", "whatsapp", "telegram"):
@@ -1084,7 +1356,11 @@ def send_seller_reply(conversation_id: int, payload: SellerReplyPayload,
     db.add(message)
     conversation.updated_at = utcnow()
     db.commit()
-    return {"status": message.delivery_status or "sent", "message_id": message.message_id, "text": message.text}
+    return {
+        "status": message.delivery_status or "sent",
+        "message_id": message.message_id,
+        "text": message.text,
+    }
 
 
 @router.post("/conversations/{conversation_id}/template-message")
@@ -1099,7 +1375,9 @@ def send_conversation_template_message(
     if not conversation:
         raise HTTPException(status_code=404, detail="Conversation not found.")
     if conversation.channel != "whatsapp":
-        raise HTTPException(status_code=400, detail="Template messages are only supported on WhatsApp.")
+        raise HTTPException(
+            status_code=400, detail="Template messages are only supported on WhatsApp."
+        )
     if conversation.opted_out:
         raise HTTPException(status_code=409, detail="This customer has opted out of messages.")
 
@@ -1137,12 +1415,16 @@ def send_conversation_template_message(
     db.commit()
 
     from core.audit import log_audit_event
+
     log_audit_event(
         db,
         action="whatsapp_template:send",
         target_type="conversation",
         target_id=str(conversation.id),
-        details={"template_name": payload.template_name, "recipient": conversation.customer_id_hash},
+        details={
+            "template_name": payload.template_name,
+            "recipient": conversation.customer_id_hash,
+        },
         actor=seller,
         commit=True,
     )
@@ -1155,20 +1437,31 @@ def send_conversation_template_message(
     }
 
 
-
 @router.get("/chat/session/{customer_id}")
 def get_website_chat_session(customer_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Return only a website visitor's own chat by its unguessable browser session ID."""
     session_secret = customer_id.removeprefix("web-")
     if not customer_id.startswith("web-") or len(session_secret) < 32 or len(customer_id) > 64:
         raise HTTPException(status_code=404, detail="Chat session not found.")
-    conversation = db.query(ConversationORM).filter(
-        ConversationORM.customer_id_hash == customer_lookup_hash(customer_id, current_tenant_id.get()), ConversationORM.channel == "website"
-    ).first()
+    conversation = (
+        db.query(ConversationORM)
+        .filter(
+            ConversationORM.customer_id_hash
+            == customer_lookup_hash(customer_id, current_tenant_id.get()),
+            ConversationORM.channel == "website",
+        )
+        .first()
+    )
     if not conversation:
         return {"messages": []}
-    messages = db.query(MessageORM).filter(
-        MessageORM.conversation_id == conversation.id
-    ).order_by(MessageORM.timestamp.asc()).all()
-    return {"messages": [{"message_id": m.message_id, "sender": m.sender, "text": m.text}
-                         for m in messages]}
+    messages = (
+        db.query(MessageORM)
+        .filter(MessageORM.conversation_id == conversation.id)
+        .order_by(MessageORM.timestamp.asc())
+        .all()
+    )
+    return {
+        "messages": [
+            {"message_id": m.message_id, "sender": m.sender, "text": m.text} for m in messages
+        ]
+    }

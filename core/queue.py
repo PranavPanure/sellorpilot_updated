@@ -1,4 +1,5 @@
 """Redis-backed asynchronous webhook queue with backoff retries, dead-letter queue (DLQ), and in-memory fallback."""
+
 from __future__ import annotations
 
 import json
@@ -15,9 +16,14 @@ from core.metrics import metrics_collector
 logger = logging.getLogger("sellerpilot.queue")
 
 
+class RedisQueueUnavailableError(RuntimeError):
+    """Raised when a shared queue is required but Redis is unavailable."""
+
+
 @dataclass
 class WebhookJob:
     """Represents a webhook processing job in the queue or DLQ."""
+
     job_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     event_type: str = "webhook"
     tenant_id: str = "default"
@@ -26,7 +32,9 @@ class WebhookJob:
     attempts: int = 0
     max_retries: int = 3
     created_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        default_factory=lambda: (
+            datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        )
     )
     available_at: float = field(default_factory=time.time)
     request_id: str = ""
@@ -76,18 +84,34 @@ class RedisWebhookQueue:
         self._mem_queue: list[str] = []
         self._mem_delayed: list[tuple[float, str]] = []
         self._mem_dlq: dict[str, str] = {}
+        self._memory_warning_logged = False
+
+    def _memory_fallback(self, operation: str, exc: Exception | None = None) -> None:
+        if settings.APP_ENV in {"production", "staging"}:
+            raise RedisQueueUnavailableError(
+                f"Redis is required to {operation} in {settings.APP_ENV}; in-memory jobs are not shared with workers."
+            ) from exc
+        if settings.APP_ENV == "development" and not self._memory_warning_logged:
+            logger.warning(
+                "Using the in-memory webhook queue; a separate worker process will not see these jobs."
+            )
+            self._memory_warning_logged = True
 
     def _get_redis(self):
         if self._redis_checked:
             return self._redis if self._use_redis else None
 
         self._redis_checked = True
-        if settings.USE_MOCKS or settings.APP_ENV == "test":
+        if settings.APP_ENV == "test" or (
+            settings.USE_MOCKS and settings.APP_ENV not in {"production", "staging"}
+        ):
             self._use_redis = False
+            self._memory_fallback("use the webhook queue")
             return None
 
         try:
             import redis
+
             client = redis.Redis.from_url(
                 settings.REDIS_URL,
                 decode_responses=True,
@@ -100,7 +124,8 @@ class RedisWebhookQueue:
             logger.info("Connected to Redis webhook queue at %s", settings.REDIS_URL)
             return self._redis
         except Exception as exc:
-            logger.info("Redis not available (%s); falling back to in-memory webhook queue.", exc)
+            self._memory_fallback("connect to the webhook queue", exc)
+            logger.warning("Redis is not available; using the in-memory webhook queue.")
             self._use_redis = False
             self._redis = None
             return None
@@ -125,9 +150,11 @@ class RedisWebhookQueue:
                 metrics_collector.set_queue_depth(depth)
                 return job.job_id
             except Exception as exc:
-                logger.warning("Redis enqueue failed (%s); using in-memory queue", exc)
+                self._memory_fallback("enqueue a webhook job", exc)
+                logger.warning("Redis enqueue failed; using in-memory queue: %s", exc)
 
         # In-memory fallback
+        self._memory_fallback("enqueue a webhook job")
         self._mem_queue.insert(0, serialized)
         metrics_collector.set_queue_depth(len(self._mem_queue))
         return job.job_id
@@ -155,9 +182,11 @@ class RedisWebhookQueue:
                     return WebhookJob.from_json(res)
                 return None
             except Exception as exc:
-                logger.warning("Redis dequeue failed (%s); checking in-memory fallback", exc)
+                self._memory_fallback("dequeue a webhook job", exc)
+                logger.warning("Redis dequeue failed; checking in-memory queue: %s", exc)
 
         # In-memory handling: promote delayed jobs
+        self._memory_fallback("dequeue a webhook job")
         ready_delayed = [item for item in self._mem_delayed if item[0] <= now]
         for item in ready_delayed:
             self._mem_delayed.remove(item)
@@ -178,7 +207,7 @@ class RedisWebhookQueue:
         max_retries = job.max_retries or settings.WEBHOOK_MAX_RETRIES
         if job.attempts < max_retries:
             # Exponential backoff: 2s, 4s, 8s, 16s... capped at 300s
-            delay = min(300, 2 ** job.attempts)
+            delay = min(300, 2**job.attempts)
             job.available_at = time.time() + delay
             serialized = job.to_json()
 
@@ -189,17 +218,27 @@ class RedisWebhookQueue:
                     metrics_collector.record_queue_retry(job.event_type)
                     logger.warning(
                         "Webhook job %s (type=%s) retry #%d scheduled in %ds: %s",
-                        job.job_id, job.event_type, job.attempts, delay, error
+                        job.job_id,
+                        job.event_type,
+                        job.attempts,
+                        delay,
+                        error,
                     )
                     return True
                 except Exception as exc:
-                    logger.warning("Redis delayed retry failed (%s); using in-memory", exc)
+                    self._memory_fallback("schedule a webhook retry", exc)
+                    logger.warning("Redis delayed retry failed; using in-memory queue: %s", exc)
 
+            self._memory_fallback("schedule a webhook retry")
             self._mem_delayed.append((job.available_at, serialized))
             metrics_collector.record_queue_retry(job.event_type)
             logger.warning(
                 "Webhook job %s (type=%s) retry #%d scheduled in-memory in %ds: %s",
-                job.job_id, job.event_type, job.attempts, delay, error
+                job.job_id,
+                job.event_type,
+                job.attempts,
+                delay,
+                error,
             )
             return True
 
@@ -224,18 +263,24 @@ class RedisWebhookQueue:
                 dlq_depth = results[-1]
                 metrics_collector.set_dlq_depth(dlq_depth)
             except Exception as exc:
-                logger.warning("Redis DLQ store failed (%s); using in-memory DLQ", exc)
+                self._memory_fallback("store a dead-lettered job", exc)
+                logger.warning("Redis DLQ store failed; using in-memory DLQ: %s", exc)
                 self._mem_dlq[job.job_id] = serialized
                 dlq_depth = len(self._mem_dlq)
                 metrics_collector.set_dlq_depth(dlq_depth)
         else:
+            self._memory_fallback("store a dead-lettered job")
             self._mem_dlq[job.job_id] = serialized
             dlq_depth = len(self._mem_dlq)
             metrics_collector.set_dlq_depth(dlq_depth)
 
         logger.error(
             "WEBHOOK_DLQ_EXHAUSTED: Job %s (event=%s, tenant=%s) moved to DLQ after %d attempts. Error: %s",
-            job.job_id, job.event_type, job.tenant_id, job.attempts, job.last_error
+            job.job_id,
+            job.event_type,
+            job.tenant_id,
+            job.attempts,
+            job.last_error,
         )
 
         # Trigger Sentry alert if configured
@@ -246,6 +291,7 @@ class RedisWebhookQueue:
         """Capture dead-lettered job in Sentry with tags for alerts."""
         try:
             import sentry_sdk
+
             if getattr(sentry_sdk, "is_initialized", lambda: False)():
                 scope_fn = getattr(sentry_sdk, "new_scope", getattr(sentry_sdk, "push_scope", None))
                 if scope_fn:
@@ -280,10 +326,12 @@ class RedisWebhookQueue:
                         results.append(json.loads(j_str))
                 return results
             except Exception as exc:
-                logger.warning("Redis list_dlq failed (%s); using in-memory", exc)
+                self._memory_fallback("list dead-lettered jobs", exc)
+                logger.warning("Redis list_dlq failed; using in-memory: %s", exc)
 
+        self._memory_fallback("list dead-lettered jobs")
         all_jobs = [json.loads(v) for v in self._mem_dlq.values()]
-        return all_jobs[offset:offset + limit]
+        return all_jobs[offset : offset + limit]
 
     def get_dlq(self, job_id: str) -> dict[str, Any] | None:
         """Fetch details of a single dead-lettered job."""
@@ -295,8 +343,10 @@ class RedisWebhookQueue:
                     return json.loads(raw)
                 return None
             except Exception as exc:
-                logger.warning("Redis get_dlq failed (%s); using in-memory", exc)
+                self._memory_fallback("read a dead-lettered job", exc)
+                logger.warning("Redis get_dlq failed; using in-memory: %s", exc)
 
+        self._memory_fallback("read a dead-lettered job")
         raw = self._mem_dlq.get(job_id)
         return json.loads(raw) if raw else None
 
@@ -322,8 +372,10 @@ class RedisWebhookQueue:
                 logger.info("Replayed DLQ job %s back to main queue", job_id)
                 return True
             except Exception as exc:
-                logger.warning("Redis replay_dlq failed (%s); using in-memory", exc)
+                self._memory_fallback("replay a dead-lettered job", exc)
+                logger.warning("Redis replay_dlq failed; using in-memory: %s", exc)
 
+        self._memory_fallback("replay a dead-lettered job")
         if job_id not in self._mem_dlq:
             return False
 
@@ -348,8 +400,10 @@ class RedisWebhookQueue:
                         replayed += 1
                 return replayed
             except Exception as exc:
-                logger.warning("Redis replay_all_dlq failed (%s); using in-memory", exc)
+                self._memory_fallback("replay dead-lettered jobs", exc)
+                logger.warning("Redis replay_all_dlq failed; using in-memory: %s", exc)
 
+        self._memory_fallback("replay dead-lettered jobs")
         all_ids = list(self._mem_dlq.keys())
         for jid in all_ids:
             if self.replay_dlq(jid):
@@ -367,8 +421,10 @@ class RedisWebhookQueue:
                 metrics_collector.set_dlq_depth(0)
                 return count
             except Exception as exc:
-                logger.warning("Redis purge_dlq failed (%s); using in-memory", exc)
+                self._memory_fallback("purge dead-lettered jobs", exc)
+                logger.warning("Redis purge_dlq failed; using in-memory: %s", exc)
 
+        self._memory_fallback("purge dead-lettered jobs")
         count = len(self._mem_dlq)
         self._mem_dlq.clear()
         metrics_collector.set_dlq_depth(0)
@@ -386,8 +442,10 @@ class RedisWebhookQueue:
                 q, d, dlq = pipe.execute()
                 return {"queued": q, "delayed": d, "dlq": dlq}
             except Exception as exc:
-                logger.warning("Redis get_stats failed (%s); using in-memory", exc)
+                self._memory_fallback("read queue statistics", exc)
+                logger.warning("Redis get_stats failed; using in-memory: %s", exc)
 
+        self._memory_fallback("read queue statistics")
         return {
             "queued": len(self._mem_queue),
             "delayed": len(self._mem_delayed),
