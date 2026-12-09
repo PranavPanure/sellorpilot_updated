@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "vexp": {
+      "command": "c:\\Users\\admin\\.vscode\\extensions\\vexp.vexp-vscode-3.5.5-win32-x64\\binaries\\vexp-core-win32-x64\\vexp-core.exe",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "VEXP_WORKSPACE": "e:\\College-Vit\\3rd-year\\1st-sem\\EDI\\sellorpilot_updated-main"
+      }
+    }
+  }
+}

@@ -248,8 +248,8 @@ class TelegramChannel:
                         data = response.json() if hasattr(response, "json") else {}
                         if isinstance(data, dict):
                             retry_after = int(data.get("parameters", {}).get("retry_after", 1))
-                    except Exception:
-                        pass
+                    except Exception as parse_exc:
+                        logger.debug("Could not parse retry_after from provider response: %s", type(parse_exc).__name__)
                     if attempt < retries - 1:
                         sleep_time = min(retry_after, 5)
                         logger.warning("Telegram rate limit hit. Retrying after %s seconds (attempt %s/%s)", sleep_time, attempt + 1, retries)

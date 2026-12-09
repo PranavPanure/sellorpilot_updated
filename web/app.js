@@ -90,14 +90,21 @@ async function loadConnections() {
     $$('.social-post-meta b').forEach(element => element.textContent = health.store_name || 'Your brand');
     const integrations = health.integrations || {};
     const llmConfigured = Boolean(health.llm_configured);
+    // The active provider comes from /health; the app supports Anthropic and Gemini,
+    // so neither the label nor the hint text may assume Claude.
+    const providerNames = { anthropic: 'Claude AI', gemini: 'Gemini AI' };
+    const providerLabel = providerNames[health.llm_provider] || 'AI provider';
+    const keyHint = llmConfigured
+      ? `${providerLabel} key is configured; use Test live AI to verify access`
+      : 'Add an ANTHROPIC_API_KEY or GEMINI_API_KEY to enable live responses';
     $('#llm-pill').innerHTML = `<i></i> AI ${llmConfigured ? 'key configured · test connection' : 'not connected'}`;
     $('#integration-status').innerHTML = [
-      ['Claude AI', llmConfigured], ['Instagram', Boolean(integrations.meta_instagram)],
+      [providerLabel, llmConfigured], ['Instagram', Boolean(integrations.meta_instagram)],
       ['WhatsApp', Boolean(integrations.meta_whatsapp)], ['Telegram', Boolean(integrations.telegram)],
       ['Razorpay', Boolean(integrations.razorpay)], ['Shiprocket', Boolean(integrations.shiprocket)],
     ].map(([label, configured]) => `<div><i class="integration-dot ${configured ? 'ready' : ''}"></i>${label}<span>${configured ? 'Configured' : 'Not configured'}</span></div>`).join('');
-    setServiceStatus('#commerce-agent-status', llmConfigured, llmConfigured ? 'Claude key is configured; use Test live AI to verify access' : 'Add an Anthropic API key to enable live responses');
-    setServiceStatus('#content-agent-status', llmConfigured, llmConfigured ? 'Claude key is configured; use Test live AI to verify access' : 'Add an Anthropic API key to enable live content');
+    setServiceStatus('#commerce-agent-status', llmConfigured, keyHint);
+    setServiceStatus('#content-agent-status', llmConfigured, keyHint);
     setServiceStatus('#inventory-agent-status', Boolean(health.database_healthy && !health.mocks_enabled), 'Inventory reads from the configured database');
     $('#orchestrator-status').textContent = health.database_healthy ? 'Database connected' : 'Database unavailable';
   } catch {

@@ -1,7 +1,7 @@
 """Subscription, billing plans, and monthly resource tracking models."""
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, PrimaryKeyConstraint, String, Text, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, PrimaryKeyConstraint, String, Text, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from core.time import utcnow
 from db.base import Base
@@ -29,7 +29,7 @@ class TenantSubscriptionORM(Base):
     trial_ends_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     current_period_start: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     current_period_end: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"), nullable=False)
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     halted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_payment_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

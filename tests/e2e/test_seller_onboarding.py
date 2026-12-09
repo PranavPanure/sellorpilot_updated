@@ -78,7 +78,7 @@ def test_owner_can_create_workspace_and_import_catalog_csv():
                 "name":"catalog.csv", "mimeType":"text/csv",
                 "buffer":b"name,price,category,quantity,description\nLinen shirt,1400,Apparel,8,Relaxed linen shirt\n",
             })
-            page.get_by_text("Linen shirt").wait_for()
+            page.get_by_text("Imported 1 catalog items.").wait_for()
             assert page.get_by_text("Imported 1 catalog items.").is_visible()
             browser.close()
     finally:

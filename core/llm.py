@@ -1,10 +1,12 @@
-"""Claude LLM Client Wrapper with Structured Output Helper.
+"""Multi-provider LLM Client Wrapper with Structured Output Helper.
 
 Architectural Viva Notes:
-1. Pydantic-driven Schema Enforcement: Uses Claude's tool-use mechanism with the target
-   Pydantic model's JSON Schema to guarantee conformant structured JSON output.
+1. Pydantic-driven Schema Enforcement: Uses the target Pydantic model's JSON Schema to
+   guarantee conformant structured JSON output from whichever LLM provider is configured.
 2. Fail-closed production behavior: Deterministic responses are available only when tests
    explicitly enable mock mode. Production never disguises an unavailable LLM as a live answer.
+3. Provider-agnostic: Supports Anthropic Claude and Google Gemini, falling back to
+   deterministic mock mode when no API key is available.
 """
 
 import json
@@ -203,8 +205,12 @@ class ClaudeClient:
         except Exception:
             logger.debug("LLM telemetry persistence unavailable; structured log retained.")
 
-    def _mock_structured_output(self, prompt: str, response_model: type[T]) -> T:
-        """Deterministic mock generator for testing and standalone mode without API keys."""
+    @staticmethod
+    def _mock_structured_output(prompt: str, response_model: type[T]) -> T:
+        """Deterministic mock generator for testing and standalone mode without API keys.
+
+        Static because it derives everything from its arguments; GeminiClient reuses it.
+        """
         from core.schemas import AgentAction, CaptionResult, CommerceDecision, Intent
 
         lower_prompt = prompt.lower()
@@ -317,5 +323,203 @@ class ClaudeClient:
         return response_model.model_construct()
 
 
-# Default singleton instance
+# Gemini's response_schema accepts only a subset of JSON Schema. Pydantic emits keys it
+# rejects outright - notably "title" on every model and field, plus "default" - raising
+# "ValueError: Unknown field for Schema: title" and failing every structured call.
+_GEMINI_SCHEMA_KEYS = frozenset({
+    "type", "format", "description", "nullable", "enum",
+    "items", "properties", "required", "maxItems", "minItems",
+})
+
+
+def to_gemini_schema(schema: dict[str, Any], defs: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Reduce a Pydantic JSON Schema to the subset Gemini's response_schema accepts.
+
+    Resolves $ref/$defs, collapses the Optional[X] anyOf pattern into `nullable`, and
+    drops every key Gemini does not understand. Validation still happens afterwards
+    against the Pydantic model, so narrowing the schema cannot loosen the contract.
+    """
+    if not isinstance(schema, dict):
+        return schema
+    if defs is None:
+        defs = schema.get("$defs", {}) or {}
+
+    if "$ref" in schema:
+        name = str(schema["$ref"]).rsplit("/", 1)[-1]
+        return to_gemini_schema(defs.get(name, {}), defs)
+
+    if "anyOf" in schema:
+        branches = [b for b in schema["anyOf"] if isinstance(b, dict) and b.get("type") != "null"]
+        nullable = len(branches) != len(schema["anyOf"])
+        converted: dict[str, Any] = to_gemini_schema(branches[0], defs) if branches else {"type": "string"}
+        if nullable:
+            converted["nullable"] = True
+        if schema.get("description") and "description" not in converted:
+            converted["description"] = schema["description"]
+        return converted
+
+    result: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key not in _GEMINI_SCHEMA_KEYS:
+            continue
+        if key == "properties" and isinstance(value, dict):
+            result[key] = {name: to_gemini_schema(sub, defs) for name, sub in value.items()}
+        elif key == "items":
+            result[key] = to_gemini_schema(value, defs)
+        else:
+            result[key] = value
+    return result
+
+
+class GeminiClient:
+    """Wrapper around Google Gemini API supporting structured outputs via JSON mode."""
+
+    def __init__(self, api_key: str | None = None, model: str | None = None):
+        self.api_key = api_key or settings.GEMINI_API_KEY
+        self.model = model or settings.GEMINI_MODEL or "gemini-1.5-flash"
+        self._client = None
+        self.last_error: str | None = None
+
+        if self.api_key:
+            try:
+                from google import generativeai as genai
+                genai.configure(api_key=self.api_key)
+                self._client = genai.GenerativeModel(self.model)
+            except ImportError:
+                self.last_error = "The google-generativeai package is not installed."
+                logger.warning("google-generativeai package not installed; live Gemini calls are unavailable.")
+
+    @property
+    def client_ready(self) -> bool:
+        """Whether the Gemini SDK client was initialized with a configured key."""
+        return self._client is not None
+
+    def check_connection(self) -> dict[str, Any]:
+        """Make a minimal live request so the seller can verify credentials/model access."""
+        if self._client is None:
+            if not self.last_error:
+                self.last_error = "Gemini API key is not configured."
+            if settings.APP_ENV == "production" or not settings.USE_MOCKS:
+                raise LLMUnavailableError(self.last_error)
+            return {"ok": False, "model": self.model, "error": self.last_error}
+        started = time.perf_counter()
+        try:
+            response = self._client.generate_content(
+                "Reply with OK.",
+                generation_config={"response_mime_type": "application/json"}
+            )
+            text = getattr(response, "text", "") or ""
+            usage = getattr(response, "usage_metadata", None)
+            self._record_call(None, started,
+                              int(getattr(usage, "prompt_token_count", 0) or 0),
+                              int(getattr(usage, "candidate_token_count", 0) or 0),
+                              "success", agent_name="health")
+            self.last_error = None
+            return {"ok": bool(text), "model": self.model, "response": text[:80]}
+        except Exception as exc:
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            self._record_call(None, started, 0, 0, "failed", agent_name="health")
+            logger.error("Gemini connection check failed: %s", self.last_error)
+            return {"ok": False, "model": self.model, "error": self.last_error}
+
+    # The deterministic generator derives everything from its arguments, so both
+    # providers share one implementation rather than drifting apart.
+    _mock_structured_output = staticmethod(ClaudeClient._mock_structured_output)
+
+    def generate_structured_output(
+        self,
+        prompt: str,
+        response_model: type[T],
+        system_prompt: str | None = None,
+        image_path: str | list[str] | None = None,
+    ) -> T:
+        """Generate a validated structured response or a logged deterministic fallback."""
+        if not self._client:
+            if not self.api_key:
+                self.last_error = "Gemini API key is not configured; using deterministic fallback."
+            if settings.APP_ENV == "production" or not settings.USE_MOCKS:
+                raise LLMUnavailableError(self.last_error or "Gemini client could not be initialized.")
+            return self._mock_structured_output(prompt, response_model)
+
+        started = time.perf_counter()
+        input_tokens = output_tokens = 0
+        try:
+            # Build tool schema from Pydantic model
+            tool_schema = to_gemini_schema(response_model.model_json_schema())
+
+            # For Gemini, we use JSON mode generation
+            response = self._client.generate_content(
+                prompt,
+                generation_config={"response_mime_type": "application/json",
+                                   "response_schema": tool_schema}
+            )
+            usage = getattr(response, "usage_metadata", None)
+            input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+            output_tokens = int(getattr(usage, "candidate_token_count", 0) or 0)
+            self.last_error = None
+
+            # Extract JSON from response text
+            response_text = getattr(response, "text", "{}")
+            try:
+                parsed = json.loads(response_text)
+                result = response_model.model_validate(parsed)
+                self._record_call(response_model, started, input_tokens, output_tokens, "success")
+                return result
+            except json.JSONDecodeError:
+                raise RuntimeError("Gemini did not return valid JSON output.")
+
+        except Exception as e:
+            self._record_call(response_model, started, input_tokens, output_tokens, "failed")
+            self.last_error = f"{type(e).__name__}: {e}"
+            logger.warning("Live Gemini call failed (%s).", e)
+            if settings.APP_ENV == "production" or not settings.USE_MOCKS:
+                raise LLMUnavailableError("The live language model request failed.") from e
+            return self._mock_structured_output(prompt, response_model)
+
+    def _record_call(self, response_model: type[BaseModel] | None, started: float,
+                     input_tokens: int, output_tokens: int, outcome: str,
+                     agent_name: str | None = None) -> None:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        agent = agent_name or ("content" if response_model and response_model.__name__ == "CaptionResult" else "commerce")
+        cost = (input_tokens * settings.LLM_INPUT_COST_PER_MILLION +
+                output_tokens * settings.LLM_OUTPUT_COST_PER_MILLION) / 1_000_000
+        logger.info("llm_call tenant=%s agent=%s model=%s latency_ms=%d input_tokens=%d output_tokens=%d cost=%.8f outcome=%s",
+                    current_tenant_id.get(), agent, self.model, latency_ms, input_tokens, output_tokens, cost, outcome)
+        metrics_collector.observe_llm_call(
+            model=self.model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost=cost,
+            status=outcome,
+        )
+        try:
+            with SessionLocal() as db:
+                db.add(LLMCallORM(tenant_id=current_tenant_id.get(), agent=agent, model=self.model,
+                    latency_ms=latency_ms, input_tokens=input_tokens, output_tokens=output_tokens,
+                    cost=cost, outcome=outcome))
+                db.commit()
+        except Exception:
+            logger.debug("LLM telemetry persistence unavailable; structured log retained.")
+
+
+# Default singleton instances.
+# ClaudeClient is always constructed: it already degrades correctly on its own when no
+# key is configured (deterministic mock in development, LLMUnavailableError in
+# production). Assigning None here instead would break every caller that holds the
+# singleton, including /llm/check and /llm/status.
 claude_client = ClaudeClient()
+gemini_client = GeminiClient()
+
+
+def get_llm_client(model: str | None = None) -> ClaudeClient | GeminiClient:
+    """Select a provider: Claude when keyed, else Gemini, else Claude's fail-closed path.
+
+    `model` names a Claude model and is ignored for Gemini, which uses GEMINI_MODEL.
+    Mirrors the precedence in agents/content/agent.py so every agent resolves alike.
+    """
+    if settings.ANTHROPIC_API_KEY:
+        return ClaudeClient(model=model or settings.ANTHROPIC_MODEL)
+    if settings.GEMINI_API_KEY:
+        return GeminiClient(model=settings.GEMINI_MODEL)
+    # No provider configured: ClaudeClient mocks in development and raises in production.
+    return ClaudeClient(model=model or settings.ANTHROPIC_MODEL)

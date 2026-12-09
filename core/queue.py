@@ -262,8 +262,8 @@ class RedisWebhookQueue:
                             f"Webhook job {job.job_id} exhausted retries and moved to DLQ: {job.last_error}",
                             level="error",
                         )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("DLQ notification dispatch failed: %s", type(exc).__name__)
 
     def list_dlq(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
         """List dead-lettered jobs with pagination."""

@@ -28,7 +28,7 @@ from typing import Any
 from agents.content.brand_voice import BrandVoiceAnalyzer
 from core.config import settings
 from core.interfaces import CommerceService, InventoryService
-from core.llm import ClaudeClient
+from core.llm import ClaudeClient, GeminiClient, get_llm_client
 from core.schemas import (
     AgentAction,
     BrandVoiceProfile,
@@ -140,7 +140,11 @@ class ConversationalCommerceAgent(CommerceService):
             if confidence_threshold is not None
             else settings.ESCALATION_CONFIDENCE_THRESHOLD
         )
-        self.llm_client = llm_client or ClaudeClient(model=settings.COMMERCE_LLM_MODEL)
+        # Resolve Claude, else Gemini, else Claude's fail-closed path. Both clients expose
+        # .api_key and .generate_structured_output, which the guards below rely on.
+        self.llm_client: ClaudeClient | GeminiClient = llm_client or get_llm_client(
+            settings.COMMERCE_LLM_MODEL
+        )
         self.brand_voice_profile = brand_voice_profile
 
     def phrase_grounded_response(

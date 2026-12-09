@@ -87,8 +87,9 @@ def place_order_record(db: Session, inventory: InventoryService, *, customer_id:
             matched_v = next((v for v in variants if v.id == variant_id or v.external_variant_id == variant_id), None)
             if matched_v:
                 unit_price = matched_v.price
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Variant price lookup failed for product=%s variant=%s (%s); "
+                           "charging the base product price.", product_id, variant_id, type(exc).__name__)
 
     order = OrderORM(
         order_id=f"SP-{utcnow():%y%m%d}-{token_hex(3).upper()}",
@@ -107,8 +108,10 @@ def place_order_record(db: Session, inventory: InventoryService, *, customer_id:
         db.rollback()
         try:
             inventory.adjust_stock(product_id, quantity, "Order persistence compensation", variant_id=variant_id)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.error("Stock compensation FAILED after order persistence error: product=%s "
+                         "variant=%s qty=%s (%s). Reserved stock was not released; "
+                         "reconcile manually.", product_id, variant_id, quantity, type(exc).__name__)
         raise
     return order_payload(order)
 

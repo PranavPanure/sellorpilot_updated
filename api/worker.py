@@ -16,7 +16,20 @@ from db.base import init_db, engine
 from orchestrator.graph import SellerPilotOrchestrator
 
 
+logger = logging.getLogger("sellerpilot.worker")
+
+
 async def run() -> None:
+    # This process always runs the schedulers; RUN_BACKGROUND_WORKERS only gates the
+    # copies embedded in the API process. Both compose files set it false for every
+    # service, so warn when a local run would schedule the same jobs twice.
+    if settings.RUN_BACKGROUND_WORKERS:
+        logger.warning(
+            "RUN_BACKGROUND_WORKERS is true: if the API process is also running, "
+            "outbox/agent/expiry/webhook jobs are scheduled twice. Set it to false "
+            "for the API when running this worker separately."
+        )
+    logger.info("Standalone worker starting: outbox, agent scheduler, order expiry, webhook loop.")
     if settings.APP_ENV in ("production", "staging"):
         settings.validate_production()
         if engine.dialect.name != "postgresql":

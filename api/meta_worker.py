@@ -144,8 +144,8 @@ def run_outbox_batch(app: Any, limit: int = 20) -> int:
                                     if reply:
                                         reply.delivery_status = "failed"
                                         reply.delivery_error = type(exc).__name__
-                                except Exception:
-                                    pass
+                                except Exception as mark_exc:
+                                    logger.debug("Could not mark reply delivery failed: %s", type(mark_exc).__name__)
                             db.commit()
                         logger.warning("Background event retry scheduled type=%s error=%s", event_type, type(exc).__name__)
         return processed

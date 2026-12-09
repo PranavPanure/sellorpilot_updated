@@ -43,3 +43,6 @@ web/images/*
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local vexp index (machine-specific)
+.vexp/

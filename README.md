@@ -8,6 +8,40 @@ The application supports tenant-scoped merchant workspaces. Business records are
 
 Use **64-bit Python 3.12** on Windows for local development and deployment (check `python --version` first). Docker and CI use the same Python minor version.
 
+### One command
+
+`run.ps1` does the whole setup and starts the app. It creates `.venv` and installs dependencies on first run, creates `.env` from `.env.example` (generating the encryption keys and platform admin token), then serves the API and opens the workspace. Every step is skipped when already done, so it is safe to re-run, and it works from any working directory.
+
+```powershell
+.\run.ps1
+```
+
+From `cmd.exe`, Explorer or a shortcut, use the wrapper instead — it takes the same switches:
+
+```powershell
+run.cmd
+```
+
+| Switch | Effect |
+|---|---|
+| `-WithServices` | Also start the Redis and PostgreSQL containers |
+| `-Seed` | Seed the `kashmir-artisans` demo tenant first |
+| `-Walkthrough` | Run the scripted 6-step terminal demo instead of serving |
+| `-Setup` | Bootstrap only, then exit (first-time setup and CI) |
+| `-Check` | Run ruff, mypy and pytest, then exit |
+| `-Port <n>` | Serve on a different port (default 8000) |
+| `-NoBrowser`, `-NoReload` | Skip opening a browser; disable auto-reload |
+
+A full demo in one line:
+
+```powershell
+.\run.ps1 -WithServices -Seed
+```
+
+Add `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` to `.env` for live AI; the script reports which provider it resolved at startup. Without either, the agents fall back to deterministic output.
+
+### Manual setup
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -22,6 +56,16 @@ uvicorn api.main:app --reload
 ```
 
 Open `http://localhost:8000`. Select **Open workspace**, then enter the deployment's seller API token. It is kept in the current browser tab and sent to the same server. `/health` reports service configuration. `/health/ready` reports whether all required production integrations are configured. API docs are available at `/docs` in development only.
+
+### Optional: local Redis and PostgreSQL
+
+SQLite and an in-memory webhook queue are enough for most development. For a durable queue and dead-letter queue, or to run the `postgres`-marked tests, start both services with Podman:
+
+```powershell
+.\scripts\dev_services.ps1
+```
+
+See [docs/LOCAL_SERVICES.md](docs/LOCAL_SERVICES.md) for configuration, verification, and the two PostgreSQL-only schema pitfalls SQLite hides.
 
 ## 5-minute demo
 

@@ -12,7 +12,7 @@ Architectural Viva Notes:
 from datetime import datetime
 from core.time import utcnow
 from typing import Optional
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, Index, text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, Index, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from db.base import Base
 from db.tenant_scope import TenantScopedMixin
@@ -36,7 +36,7 @@ class ConversationORM(TenantScopedMixin, Base):
     opted_out: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     assigned_to: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-    bot_paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"), nullable=False)
+    bot_paused: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     bot_paused_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     bot_paused_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     escalated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

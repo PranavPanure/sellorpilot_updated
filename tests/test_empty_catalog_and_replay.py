@@ -479,9 +479,14 @@ def test_razorpay_subscriptions_and_signatures(monkeypatch):
     assert gateway.verify_webhook_signature(b"payload-bytes", "bad-sig") is False
 
 
-def test_webhook_queue_in_memory_and_dlq():
+def test_webhook_queue_in_memory_and_dlq(monkeypatch):
     """Verify in-memory WebhookQueue retry backoff, DLQ exhaustion, replay, and purge."""
     from core.queue import RedisWebhookQueue, WebhookJob
+
+    # Force the in-memory backend. The module-scoped replay_client fixture leaves
+    # USE_MOCKS False, so without this the queue connects to a real Redis when one
+    # happens to be running locally and these in-memory assertions no longer apply.
+    monkeypatch.setattr(settings, "USE_MOCKS", True)
 
     queue = RedisWebhookQueue()
     queue.reset_for_tests()

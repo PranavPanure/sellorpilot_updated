@@ -1,12 +1,15 @@
 """Request body limits and baseline browser security headers."""
 
 import json
+import logging
 from urllib.parse import parse_qs
 from typing import Any
 
 from core.config import settings
 from core.tenants import current_tenant_settings, decrypt_tenant_settings
 from db.tenant_scope import current_tenant_id
+
+logger = logging.getLogger(__name__)
 
 
 class RequestSecurityMiddleware:
@@ -41,7 +44,7 @@ class RequestSecurityMiddleware:
                     await self._send_too_large(send)
                     return
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed Content-Length header; body size enforced by streaming.")
 
         chunks: list[bytes] = []
         total = 0
@@ -67,8 +70,8 @@ class RequestSecurityMiddleware:
                     subject = payload.get("customer_id")
                     if isinstance(subject, str) and subject:
                         state["rate_session_id"] = subject[:128]
-            except (ValueError, UnicodeDecodeError):
-                pass
+            except (ValueError, UnicodeDecodeError) as exc:
+                logger.debug("Could not derive rate-limit session id from body: %s", type(exc).__name__)
 
         body_sent = False
 

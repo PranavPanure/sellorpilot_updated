@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"E:/College-Vit/3rd-year/1st-sem/EDI/sellorpilot_updated-main/.codex/vexp-hint.sh\"",
+            "commandWindows": "cmd /d /c call \"E:\\College-Vit\\3rd-year\\1st-sem\\EDI\\sellorpilot_updated-main\\.codex\\vexp-hint.cmd\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
