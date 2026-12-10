@@ -78,19 +78,12 @@ wrapt==2.5.1
 xxhash==4.0.1
 zstandard==0.25.0
 # Gemini provider SDK (core/llm.py GeminiClient) and its transitive requirements.
-google-ai-generativelanguage==0.6.15
-google-api-core==2.33.0
-google-api-python-client==2.203.0
+# google-genai talks HTTP/JSON, so the gRPC and protobuf stack the end-of-life
+# google-generativeai package needed is no longer part of this lock.
 google-auth==2.63.3
-google-auth-httplib2==0.4.4
-google-generativeai==0.8.6
-googleapis-common-protos==1.75.0
-grpcio==1.86.0
-grpcio-status==1.71.2
-httplib2==0.32.1
-proto-plus==1.28.2
-protobuf==5.29.6
+google-genai==3.7.0
+httpcore2==2.18.0
+httpx2==2.18.0
 pyasn1==0.6.5
 pyasn1-modules==0.4.2
-pyparsing==3.3.3
-uritemplate==4.2.0
+truststore==0.10.5

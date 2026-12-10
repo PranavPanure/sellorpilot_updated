@@ -7,8 +7,7 @@ alembic==1.20.0
 boto3==1.43.118
 cryptography==50.0.2
 fastapi==0.143.5
-# NOTE: google-generativeai is end-of-life upstream; migrate to google-genai.
-google-generativeai==0.8.6
+google-genai==3.7.0
 httpx==0.28.1
 langchain-core==1.6.12
 langgraph==1.2.16

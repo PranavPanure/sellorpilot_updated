@@ -34,6 +34,32 @@ class LLMUnavailableError(RuntimeError):
     """Raised when production cannot obtain a valid response from the live model."""
 
 
+def load_prompt_images(image_path: str | list[str] | None) -> list[tuple[bytes, str]]:
+    """Read at most five prompt images as (bytes, media type), from disk or object storage.
+
+    Shared by both providers so the rules they rely on - a supported image media type and
+    the per-image size ceiling the APIs enforce - cannot drift apart between them.
+    """
+    image_paths = [image_path] if isinstance(image_path, str) else list(image_path or [])
+    images: list[tuple[bytes, str]] = []
+    for image_path_value in image_paths[:5]:
+        if image_path_value.startswith("s3://"):
+            from core.storage import object_storage
+            image_bytes, media_type = object_storage.read(image_path_value)
+        else:
+            image = Path(image_path_value)
+            media_type = mimetypes.guess_type(image.name)[0]
+            if not image.is_file():
+                raise ValueError("Image path is unavailable.")
+            image_bytes = image.read_bytes()
+        if not media_type or not media_type.startswith("image/"):
+            raise ValueError("Image has an unsupported media type.")
+        if len(image_bytes) > 5 * 1024 * 1024:
+            raise ValueError("Image must be 5 MB or smaller.")
+        images.append((image_bytes, media_type))
+    return images
+
+
 class ClaudeClient:
     """Wrapper around Anthropic's Claude API supporting structured outputs."""
 
@@ -118,25 +144,13 @@ class ClaudeClient:
             ]
 
             content: Any = prompt
-            image_paths = [image_path] if isinstance(image_path, str) else list(image_path or [])
-            if image_paths:
-                content = []
-                for image_path_value in image_paths[:5]:
-                    if image_path_value.startswith("s3://"):
-                        from core.storage import object_storage
-                        image_bytes, media_type = object_storage.read(image_path_value)
-                    else:
-                        image = Path(image_path_value)
-                        media_type = mimetypes.guess_type(image.name)[0]
-                        if not image.is_file():
-                            raise ValueError("Image path is unavailable.")
-                        image_bytes = image.read_bytes()
-                    if not media_type or not media_type.startswith("image/"):
-                        raise ValueError("Image has an unsupported media type.")
-                    if len(image_bytes) > 5 * 1024 * 1024:
-                        raise ValueError("Image must be 5 MB or smaller.")
-                    content.append({"type": "image", "source": {"type": "base64", "media_type": media_type,
-                        "data": base64.b64encode(image_bytes).decode("ascii")}})
+            images = load_prompt_images(image_path)
+            if images:
+                content = [
+                    {"type": "image", "source": {"type": "base64", "media_type": media_type,
+                        "data": base64.b64encode(image_bytes).decode("ascii")}}
+                    for image_bytes, media_type in images
+                ]
                 content.append({"type": "text", "text": prompt})
             messages = [{"role": "user", "content": content}]
             kwargs: dict[str, Any] = {
@@ -382,17 +396,31 @@ class GeminiClient:
 
         if self.api_key:
             try:
-                from google import generativeai as genai
-                genai.configure(api_key=self.api_key)
-                self._client = genai.GenerativeModel(self.model)
+                from google import genai
+                # google-genai replaces the end-of-life google-generativeai package. The
+                # client is model-agnostic, so the model name travels with each request.
+                self._client = genai.Client(api_key=self.api_key)
             except ImportError:
-                self.last_error = "The google-generativeai package is not installed."
-                logger.warning("google-generativeai package not installed; live Gemini calls are unavailable.")
+                self.last_error = "The google-genai package is not installed."
+                logger.warning("google-genai package not installed; live Gemini calls are unavailable.")
 
     @property
     def client_ready(self) -> bool:
         """Whether the Gemini SDK client was initialized with a configured key."""
         return self._client is not None
+
+    @staticmethod
+    def _token_counts(response: Any) -> tuple[int, int]:
+        """Read prompt/candidate token counts from a response, tolerating absent usage."""
+        usage = getattr(response, "usage_metadata", None)
+        prompt_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+        # google-genai reports candidates_token_count; google-generativeai used the singular.
+        candidate_tokens = int(
+            getattr(usage, "candidates_token_count", None)
+            or getattr(usage, "candidate_token_count", 0)
+            or 0
+        )
+        return prompt_tokens, candidate_tokens
 
     def check_connection(self) -> dict[str, Any]:
         """Make a minimal live request so the seller can verify credentials/model access."""
@@ -404,15 +432,14 @@ class GeminiClient:
             return {"ok": False, "model": self.model, "error": self.last_error}
         started = time.perf_counter()
         try:
-            response = self._client.generate_content(
-                "Reply with OK.",
-                generation_config={"response_mime_type": "application/json"}
+            response = self._client.models.generate_content(
+                model=self.model,
+                contents="Reply with OK.",
+                config={"response_mime_type": "application/json"},
             )
             text = getattr(response, "text", "") or ""
-            usage = getattr(response, "usage_metadata", None)
-            self._record_call(None, started,
-                              int(getattr(usage, "prompt_token_count", 0) or 0),
-                              int(getattr(usage, "candidate_token_count", 0) or 0),
+            input_tokens, output_tokens = self._token_counts(response)
+            self._record_call(None, started, input_tokens, output_tokens,
                               "success", agent_name="health")
             self.last_error = None
             return {"ok": bool(text), "model": self.model, "response": text[:80]}
@@ -444,22 +471,35 @@ class GeminiClient:
         started = time.perf_counter()
         input_tokens = output_tokens = 0
         try:
-            # Build tool schema from Pydantic model
+            from google.genai import types
+
+            # Build the response schema from the Pydantic model, narrowed to the subset
+            # Gemini's response_schema accepts.
             tool_schema = to_gemini_schema(response_model.model_json_schema())
 
-            # For Gemini, we use JSON mode generation
-            response = self._client.generate_content(
-                prompt,
-                generation_config={"response_mime_type": "application/json",
-                                   "response_schema": tool_schema}
+            config = types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=tool_schema,
             )
-            usage = getattr(response, "usage_metadata", None)
-            input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
-            output_tokens = int(getattr(usage, "candidate_token_count", 0) or 0)
+            if system_prompt:
+                config.system_instruction = system_prompt
+
+            # Images precede the prompt so the text can refer to them, matching Claude.
+            parts: list[Any] = []
+            for image_bytes, media_type in load_prompt_images(image_path):
+                parts.append(types.Part.from_bytes(data=image_bytes, mime_type=media_type))
+            parts.append(types.Part.from_text(text=prompt))
+
+            response = self._client.models.generate_content(
+                model=self.model,
+                contents=[types.Content(role="user", parts=parts)],
+                config=config,
+            )
+            input_tokens, output_tokens = self._token_counts(response)
             self.last_error = None
 
             # Extract JSON from response text
-            response_text = getattr(response, "text", "{}")
+            response_text = getattr(response, "text", None) or "{}"
             try:
                 parsed = json.loads(response_text)
                 result = response_model.model_validate(parsed)

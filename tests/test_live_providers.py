@@ -272,3 +272,52 @@ def test_gemini_schema_resolves_nested_model_references():
         "properties": {"inner": {"$ref": "#/$defs/Inner"}},
     })
     assert converted["properties"]["inner"] == {"type": "object", "properties": {"x": {"type": "integer"}}}
+
+
+def test_gemini_structured_call_sends_schema_system_prompt_and_image(tmp_path, monkeypatch):
+    """Pin the google-genai request shape the agents depend on.
+
+    GeminiClient is the only live provider on a Gemini-keyed deployment, so a dropped
+    system prompt or product image would silently change every generated reply, and a
+    renamed usage field would silently zero out cost tracking.
+    """
+    from types import SimpleNamespace
+
+    from core.llm import GeminiClient
+    from core.schemas import CaptionResult
+
+    image = tmp_path / "product.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        text = json.dumps({"caption": "A warm caption.", "hashtags": ["#x"],
+                           "voice_match_notes": "Matches the brand voice."})
+        usage_metadata = SimpleNamespace(prompt_token_count=11, candidates_token_count=7)
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            captured.update(kwargs)
+            return FakeResponse()
+
+    client = GeminiClient(api_key="")
+    client._client = SimpleNamespace(models=FakeModels())
+    recorded: list[tuple] = []
+    monkeypatch.setattr(client, "_record_call", lambda *args, **kwargs: recorded.append(args))
+
+    result = client.generate_structured_output(
+        prompt="Describe the product.", response_model=CaptionResult,
+        system_prompt="Stay factual.", image_path=str(image),
+    )
+
+    assert result.caption == "A warm caption."
+    config = captured["config"]
+    assert config.system_instruction == "Stay factual."
+    assert config.response_mime_type == "application/json"
+    assert "caption" in config.response_schema["properties"]
+    assert "title" not in json.dumps(config.response_schema)
+    parts = captured["contents"][0].parts
+    assert parts[0].inline_data.mime_type == "image/png"
+    assert parts[-1].text == "Describe the product."
+    # google-genai renamed candidate_token_count to candidates_token_count.
+    assert recorded[0][2:5] == (11, 7, "success")
