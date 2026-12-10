@@ -4,6 +4,8 @@ import json
 import logging
 import re
 
+from cryptography.fernet import InvalidToken
+
 from core.config import settings
 from core.meta import MetaProviderError, meta_cloud
 from core.schemas import Event
@@ -16,6 +18,13 @@ from db.base import SessionLocal
 from db.inventory_models import InventoryAlertORM, InventoryItemORM, ProductORM
 
 logger = logging.getLogger(__name__)
+
+# Tenants whose encrypted_settings cannot be decrypted with the configured
+# TENANT_ENCRYPTION_KEY, usually because they were written under an older key. The sweep
+# cannot do anything for them, and logging a full traceback for each one every 60 seconds
+# buries real errors - that noise once hid a Telegram routing line during debugging. Warn
+# once per tenant instead, and keep attempting, so a repaired tenant recovers by itself.
+_undecryptable_tenants: set[str] = set()
 
 
 def _normalize_sku(value: str) -> str:
@@ -107,8 +116,24 @@ async def agent_scheduler(app) -> None:
                                         settings.CUSTOMER_DATA_RETENTION_DAYS if run_retention else 0)
             except MetaProviderError:
                 logger.info("Instagram sync unavailable for tenant %s.", tenant_id)
+            except InvalidToken:
+                # Settings written under a different TENANT_ENCRYPTION_KEY. Nothing the
+                # sweep can fix, so say it once rather than every cycle.
+                if tenant_id not in _undecryptable_tenants:
+                    _undecryptable_tenants.add(tenant_id)
+                    logger.warning(
+                        "Skipping tenant %s: its stored settings cannot be decrypted with the "
+                        "configured TENANT_ENCRYPTION_KEY. Re-save that tenant's settings to "
+                        "restore it. This is logged once per tenant.",
+                        tenant_id,
+                    )
             except Exception:
                 logger.exception("Tenant agent sweep failed for tenant %s.", tenant_id)
+            else:
+                # Decryption works again, so report the recovery and resume normal logging.
+                if tenant_id in _undecryptable_tenants:
+                    _undecryptable_tenants.discard(tenant_id)
+                    logger.info("Tenant %s decrypts again; resuming sweeps.", tenant_id)
         if now - last_instagram_poll >= settings.INSTAGRAM_POLL_SECONDS:
             last_instagram_poll = now
         if now - last_retention_sweep >= 86400:

@@ -15,9 +15,11 @@ assembled at runtime, because GitHub push protection blocks pushes that contain 
 
 import asyncio
 import json
+import logging
 
 import httpx
 import pytest
+from cryptography.fernet import InvalidToken
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -184,6 +186,42 @@ def test_token_read_from_env_fallback_in_development(poll_env, monkeypatch):
 
     # A tenant with a stored token keeps using its own, not the env one.
     assert read_poll_token("tenant-poll") == fake_bot_token()
+
+
+def test_unreadable_tenant_settings_do_not_crash_the_worker(poll_env, monkeypatch, caplog):
+    """An undecryptable tenant yields no token instead of raising.
+
+    read_poll_token runs inside the worker task started from the application lifespan. If
+    it raises, the exception escapes the task and surfaces as a failure of whatever the
+    app does next: it broke app shutdown and took an unrelated auth test down with it.
+    Polling being unavailable must never take the app with it.
+    """
+    import api.telegram_worker as worker
+
+    def explode(_db, _tenant_id):
+        raise InvalidToken()
+
+    monkeypatch.setattr(worker, "activate_tenant", explode)
+
+    with caplog.at_level(logging.ERROR):
+        assert read_poll_token("tenant-poll") == ""
+
+    assert any("will not decrypt" in r.getMessage() for r in caplog.records)
+
+
+def test_worker_exits_quietly_when_no_token_can_be_read(poll_env, monkeypatch):
+    """With no readable token the worker returns instead of looping or raising."""
+    import api.telegram_worker as worker
+
+    monkeypatch.setattr(worker, "read_poll_token", lambda _tenant_id: "")
+
+    def fail_if_called(*_a, **_k):
+        raise AssertionError("the worker must not call Telegram without a token")
+
+    monkeypatch.setattr(worker.httpx, "AsyncClient", fail_if_called)
+
+    # Completes rather than hanging on the poll loop or propagating an exception.
+    asyncio.run(asyncio.wait_for(worker.telegram_polling_worker(app), timeout=5))
 
 
 def test_polled_message_persists_conversation_and_sends_reply(poll_env):

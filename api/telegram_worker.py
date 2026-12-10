@@ -31,6 +31,7 @@ import logging
 from typing import Any
 
 import httpx
+from cryptography.fernet import InvalidToken
 from starlette.requests import Request
 
 from api.routes_telegram import process_telegram_update
@@ -91,10 +92,28 @@ def read_poll_token(tenant_id: str) -> str:
     Uses ``tenant_setting`` so a token stored encrypted per tenant wins, with the
     development-only ``TELEGRAM_BOT_TOKEN`` env fallback behind it. The token is never
     logged or returned in an error message.
+
+    Returns an empty string rather than raising if the tenant cannot be activated. A
+    tenant whose encrypted_settings were written under a different TENANT_ENCRYPTION_KEY
+    raises InvalidToken here, and letting that escape kills the worker task in a way that
+    surfaces as a failure of whatever the app does next - it broke app shutdown, and an
+    unrelated auth test with it. Polling being unavailable must not take the app down.
     """
-    with SessionLocal() as db:
-        with activate_tenant(db, tenant_id):
-            return str(tenant_setting("TELEGRAM_BOT_TOKEN") or "").strip()
+    try:
+        with SessionLocal() as db:
+            with activate_tenant(db, tenant_id):
+                return str(tenant_setting("TELEGRAM_BOT_TOKEN") or "").strip()
+    except InvalidToken:
+        logger.error(
+            "Cannot read the Telegram bot token: tenant %s has settings that will not "
+            "decrypt with the configured TENANT_ENCRYPTION_KEY. Re-save that tenant's "
+            "settings, or point TELEGRAM_POLL_TENANT_ID at a readable tenant.",
+            tenant_id,
+        )
+        return ""
+    except Exception:
+        logger.exception("Cannot read the Telegram bot token for tenant %s.", tenant_id)
+        return ""
 
 
 def route_update(app: Any, tenant_id: str, update: dict[str, Any]) -> dict[str, Any]:
