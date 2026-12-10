@@ -3,6 +3,9 @@ const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { products: [], selectedConversationId: null, channel: null, activePanel: 'overview', currency: 'INR', locale: 'en-IN', sellerConnected: false, currentDraftId: null, offsets: {products:0,orders:0,threads:0,attention:0,drafts:0} };
 state.tenantId = localStorage.getItem('sellerpilot-tenant-id') || 'default';
 state.authMode = 'login'; state.seller = null;
+// Panels that need a signed-in seller. The sign-in form lives in the overview
+// panel, so a session that expires on any of these returns there to show it.
+const SELLER_ONLY_PANELS = ['inbox', 'analytics', 'stock', 'social', 'orders', 'billing'];
 $('#tenant-id').value = state.tenantId === 'default' ? '' : state.tenantId;
 const currency = value => new Intl.NumberFormat(state.locale, { style: 'currency', currency: state.currency, maximumFractionDigits: 2 }).format(Number(value || 0));
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -16,17 +19,22 @@ async function api(path, options = {}) {
   const statusNote = `(status: ${response.status}${reqId ? ', request ID: ' + reqId : ''})`;
 
   if (response.status === 401) {
+    const wasConnected = state.sellerConnected;
     state.sellerConnected = false;
     state.seller = null;
-    if (['stock', 'social', 'orders', 'billing'].includes(state.activePanel)) {
+    if (SELLER_ONLY_PANELS.includes(state.activePanel)) {
       setPanel('overview');
     }
     $('#workspace-connect')?.classList.remove('hidden');
     setAuthMode('login');
+    if (wasConnected) toast('Your session has expired. Please log in again.');
   }
 
   if (!response.ok) {
     let msg = 'The request could not be completed.';
+    if (response.status === 401) {
+      throw new Error('Your session has expired. Please log in again to see this.');
+    }
     if (response.status === 503) {
       msg = 'Service initializing or temporarily unavailable. Please retry shortly.';
       if (typeof data.detail === 'string' && data.detail.length < 120) {
@@ -48,6 +56,47 @@ async function api(path, options = {}) {
   }
   return data;
 }
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+/* A figure that just arrived counts up to it, so a number changing reads as
+   something that happened. Values that did not change are left alone. */
+function countUp(selector, value, format = String) {
+  const element = $(selector);
+  if (!element) return;
+  const target = Number(value) || 0;
+  const previous = Number(element.dataset.value ?? NaN);
+  element.dataset.value = String(target);
+  if (REDUCED_MOTION.matches || previous === target || target === 0) {
+    element.textContent = format(target);
+    return;
+  }
+  const from = Number.isFinite(previous) ? previous : 0;
+  const start = performance.now();
+  const duration = 620;
+  const step = now => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const current = from + (target - from) * eased;
+    element.textContent = format(Number.isInteger(target) ? Math.round(current) : current);
+    if (progress < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/* A list that is still loading shows its own shape. A blank panel reads as
+   "nothing here", which is a different and wrong message. */
+function skeletonRows(count = 3) {
+  return Array.from({ length: count }, () =>
+    '<div class="skeleton-row"><span class="skeleton-mark"></span>' +
+    '<span class="skeleton-stack"><span class="skeleton-line"></span>' +
+    '<span class="skeleton-line"></span></span></div>').join('');
+}
+function showSkeleton(selector, count = 3) {
+  const element = $(selector);
+  if (element && !element.querySelector('[data-thread-id],[data-order-id],[data-product-row]')) {
+    element.innerHTML = skeletonRows(count);
+  }
+}
 function toast(message) { const element = $('#toast'); element.textContent = message; element.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => element.classList.remove('show'), 3200); }
 function setView(view) {
   const workspace = view === 'workspace';
@@ -59,7 +108,7 @@ function setView(view) {
   if (workspace) refreshWorkspace();
 }
 function setPanel(name) {
-  if (['stock', 'social', 'orders', 'billing'].includes(name) && !state.sellerConnected) {
+  if (SELLER_ONLY_PANELS.includes(name) && !state.sellerConnected) {
     toast('Please log in or create a store to access this workspace.');
     name = 'overview';
     setAuthMode('login');
@@ -97,7 +146,7 @@ async function loadConnections() {
     const keyHint = llmConfigured
       ? `${providerLabel} key is configured; use Test live AI to verify access`
       : 'Add an ANTHROPIC_API_KEY or GEMINI_API_KEY to enable live responses';
-    $('#llm-pill').innerHTML = `<i></i> AI ${llmConfigured ? 'key configured · test connection' : 'not connected'}`;
+    $('#llm-pill').innerHTML = `<i></i><span class="pill-label"> AI ${llmConfigured ? 'key configured · test connection' : 'not connected'}</span>`;
     $('#integration-status').innerHTML = [
       [providerLabel, llmConfigured], ['Instagram', Boolean(integrations.meta_instagram)],
       ['WhatsApp', Boolean(integrations.meta_whatsapp)], ['Telegram', Boolean(integrations.telegram)],
@@ -108,7 +157,7 @@ async function loadConnections() {
     setServiceStatus('#inventory-agent-status', Boolean(health.database_healthy && !health.mocks_enabled), 'Inventory reads from the configured database');
     $('#orchestrator-status').textContent = health.database_healthy ? 'Database connected' : 'Database unavailable';
   } catch {
-    $('#llm-pill').innerHTML = '<i></i> Service status unavailable';
+    $('#llm-pill').innerHTML = '<i></i><span class="pill-label"> Service status unavailable</span>';
     $('#integration-status').innerHTML = '<div><i class="integration-dot"></i>Could not reach the API</div>';
     setServiceStatus('#commerce-agent-status', false, 'API unavailable');
     setServiceStatus('#content-agent-status', false, 'API unavailable');
@@ -161,15 +210,15 @@ async function loadOverview() {
       api('/health').catch(() => ({})),
     ]);
     state.products = products.map(row => ({ ...row, id: row.product_id || row.id }));
-    $('#metric-products').textContent = metrics.catalog_items ?? 0;
-    $('#metric-low-stock').textContent = metrics.low_stock_items ?? 0;
-    $('#metric-orders').textContent = metrics.active_orders ?? 0;
-    $('#metric-conversations').textContent = metrics.active_conversations ?? 0;
-    $('#metric-handled').textContent = metrics.messages_handled ?? 0;
-    $('#metric-auto-resolved').textContent = metrics.auto_resolved ?? 0;
-    $('#metric-escalated').textContent = metrics.escalated_conversations ?? 0;
-    $('#metric-hours-saved').textContent = metrics.estimated_hours_saved ?? 0;
-    $('#metric-dm-revenue').textContent = currency(metrics.revenue_from_dms ?? 0);
+    countUp('#metric-products', metrics.catalog_items);
+    countUp('#metric-low-stock', metrics.low_stock_items);
+    countUp('#metric-orders', metrics.active_orders);
+    countUp('#metric-conversations', metrics.active_conversations);
+    countUp('#metric-handled', metrics.messages_handled);
+    countUp('#metric-auto-resolved', metrics.auto_resolved);
+    countUp('#metric-escalated', metrics.escalated_conversations);
+    countUp('#metric-hours-saved', metrics.estimated_hours_saved);
+    countUp('#metric-dm-revenue', metrics.revenue_from_dms, currency);
     $('#onboarding-wizard').classList.toggle('hidden', products.length > 0);
     updateOnboardingChecklist(healthData, readyData, state.products.length);
   } catch (error) {
@@ -196,6 +245,7 @@ async function loadProducts(offset = 0) {
 async function loadStock(offset = 0) {
   try {
     state.offsets.products = offset;
+    if (!offset) showSkeleton('#stock-table', 2);
     const rows = await api(`/inventory?limit=50&offset=${offset}`);
     state.products = rows.map(row => ({ ...row, id: row.product_id || row.id }));
     if (!offset && rows.length === 0) {
@@ -243,8 +293,9 @@ async function loadStock(offset = 0) {
 async function loadOrders(offset = 0) {
   try {
     state.offsets.orders = offset;
+    if (!offset) showSkeleton('#orders-list', 2);
     const rows = await api(`/orders?limit=50&offset=${offset}`);
-    const rowsHtml = rows.map(order => `<article class="order-row" data-order-id="${escapeHtml(order.order_id)}"><div class="order-main"><div class="order-product-mark">⌑</div><div><strong>${escapeHtml(order.product_name)} × ${Number(order.quantity)}</strong><p>${escapeHtml(order.customer_name || order.customer_id)} · ${escapeHtml(order.customer_phone || 'No phone supplied')}</p><p>${escapeHtml([order.shipping_address,order.shipping_city,order.shipping_state,order.postal_code].filter(Boolean).join(', ') || 'Delivery details pending')}</p><p>${escapeHtml(order.order_id)} · ${new Date(order.created_at).toLocaleString()}</p>${order.awb_code ? `<p>${escapeHtml(order.courier_name || 'Courier')} · AWB ${escapeHtml(order.awb_code)}</p><button class="button button-outline button-small" data-track>Refresh tracking</button>` : ''}${order.label_url ? `<a href="${escapeHtml(order.label_url)}" target="_blank" rel="noopener">Print shipping label ↗</a>` : ''}${order.status === 'courier_assigned' ? '<button class="button button-outline button-small" data-pickup>Schedule courier pickup</button>' : ''}${['paid','shipment_created'].includes(order.status) ? `<div class="fulfillment-fields"><label>Length cm<input data-length type="number" min="1" step="0.1" value="10"></label><label>Width cm<input data-breadth type="number" min="1" step="0.1" value="10"></label><label>Height cm<input data-height type="number" min="1" step="0.1" value="3"></label><label>Weight kg<input data-weight type="number" min="0.01" step="0.01" value="0.2"></label><button class="button button-outline button-small" data-fulfill>${order.status === 'paid' ? 'Create shipment' : 'Retry assignment'}</button></div>` : ''}</div></div><span class="order-state"><b>${currency(order.total)}</b><small>${escapeHtml(order.status.replaceAll('_',' '))}</small></span></article>`).join('');
+    const rowsHtml = rows.map(order => `<article class="order-row" data-order-id="${escapeHtml(order.order_id)}"><div class="order-main"><div class="order-product-mark">⌑</div><div><strong>${escapeHtml(order.product_name)} × ${Number(order.quantity)}</strong><p>${escapeHtml(order.customer_name || order.customer_id)} · ${escapeHtml(order.customer_phone || 'No phone supplied')}</p><p>${escapeHtml([order.shipping_address,order.shipping_city,order.shipping_state,order.postal_code].filter(Boolean).join(', ') || 'Delivery details pending')}</p><p>${escapeHtml(order.order_id)} · ${new Date(order.created_at).toLocaleString()}</p>${order.awb_code ? `<p>${escapeHtml(order.courier_name || 'Courier')} · AWB ${escapeHtml(order.awb_code)}</p><button class="button button-outline button-small" data-track>Refresh tracking</button>` : ''}${order.label_url ? `<a href="${escapeHtml(order.label_url)}" target="_blank" rel="noopener">Print shipping label ↗</a>` : ''}${order.status === 'courier_assigned' ? '<button class="button button-outline button-small" data-pickup>Schedule courier pickup</button>' : ''}${['paid','shipment_created'].includes(order.status) ? `<div class="fulfillment-fields"><label>Length cm<input data-length type="number" min="1" step="0.1" value="10"></label><label>Width cm<input data-breadth type="number" min="1" step="0.1" value="10"></label><label>Height cm<input data-height type="number" min="1" step="0.1" value="3"></label><label>Weight kg<input data-weight type="number" min="0.01" step="0.01" value="0.2"></label><button class="button button-outline button-small" data-fulfill>${order.status === 'paid' ? 'Create shipment' : 'Retry assignment'}</button></div>` : ''}</div></div><span class="order-figure"><b>${currency(order.total)}</b><span class="order-state state-${orderState(order.status).tone}">${escapeHtml(orderState(order.status).label)}</span></span></article>`).join('');
     const emptyMsg = state.products.length === 0 ? 'No orders yet. Add products to your catalog to start receiving customer orders.' : 'No orders yet. Orders created through your connected checkout will appear here.';
     $('#orders-list').innerHTML = offset ? $('#orders-list').innerHTML + rowsHtml : rowsHtml || `<p class="empty-state">${emptyMsg}</p>`;
     $('#orders-more').classList.toggle('hidden', rows.length < 50);
@@ -482,6 +533,26 @@ function renderNotes(notes) {
 // Channel presentation: a glyph and a human label per messaging channel, so a
 // Telegram thread is distinguishable at a glance from WhatsApp, Instagram and website
 // chats in the shared inbox. Unknown channels fall back to the old two-letter initials.
+const ORDER_STATE_TONE = {
+  pending_payment: ['warm', 'Awaiting payment'],
+  awaiting_payment: ['warm', 'Awaiting payment'],
+  payment_review: ['warm', 'Payment in review'],
+  paid: ['signal', 'Paid'],
+  shipment_created: ['calm', 'Shipment created'],
+  courier_assigned: ['calm', 'Courier assigned'],
+  pickup_scheduled: ['calm', 'Pickup scheduled'],
+  shipped: ['calm', 'On the way'],
+  delivered: ['signal', 'Delivered'],
+  expired: ['alert', 'Reservation expired'],
+  cancelled: ['alert', 'Cancelled'],
+  failed: ['alert', 'Failed'],
+  refunded: ['stone', 'Refunded'],
+};
+function orderState(status) {
+  const key = String(status || '').toLowerCase();
+  const [tone, label] = ORDER_STATE_TONE[key] || ['stone', key.replaceAll('_', ' ') || 'Unknown'];
+  return { tone, label };
+}
 const CHANNEL_META = {
   telegram: { glyph: '\u27A4', label: 'Telegram' },
   whatsapp: { glyph: '\u2706', label: 'WhatsApp' },
@@ -497,19 +568,26 @@ function channelMeta(channel) {
 async function loadThreads(offset = 0) {
   try {
     state.offsets.threads = offset;
+    if (!offset) showSkeleton('#thread-list', 4);
     const rows = await api(`/conversations?limit=50&offset=${offset}`);
     const rowsHtml=rows.map(conversation => {
       const ch = channelMeta(conversation.channel);
       return `<button class="thread-button ${conversation.needs_attention || conversation.delivery_failed ? 'needs-attention' : ''}" data-thread-id="${conversation.id}" data-customer-id="${escapeHtml(conversation.customer_id)}" data-channel="${escapeHtml(ch.key)}"><span class="thread-avatar channel-${escapeHtml(ch.key)}" title="${escapeHtml(ch.label)}">${escapeHtml(ch.glyph)}</span><span class="thread-meta"><b>${escapeHtml(conversation.customer_id)}</b><small>${conversation.message_count} messages · ${escapeHtml(ch.label)}</small><em>${escapeHtml(conversation.last_message || '')}</em></span>${conversation.needs_attention ? '<i class="attention-dot" title="Seller attention needed"></i>' : ''}</button>`;
     }).join('');
     $('#thread-list').innerHTML = offset ? $('#thread-list').innerHTML + rowsHtml : rowsHtml || '<p class="empty-state">Connected customer conversations will appear here.</p>';
+    markActiveThread();
     $('#threads-more').classList.toggle('hidden', rows.length < 50);
     await Promise.all([loadAttentionQueue(), loadCannedReplies()]);
-  } catch (error) { $('#thread-list').innerHTML = `<p class="empty-state">${escapeHtml(error.message)}<br>Please check your login or store connection.</p>`; }
+  } catch (error) {
+    // The session message already says what to do; only other failures need the hint.
+    const hint = /log in/i.test(error.message) ? '' : '<br>Please check your login or store connection.';
+    $('#thread-list').innerHTML = `<p class="empty-state">${escapeHtml(error.message)}${hint}</p>`;
+  }
 }
 async function loadAttentionQueue() {
   state.offsets.attention=state.offsets.attention || 0;
   const offset=state.offsets.attention;
+  if (!offset) showSkeleton('#attention-list', 1);
   const rows = await api(`/conversations/attention?limit=30&offset=${offset}`);
   const rowsHtml=rows.map(row => {
     const slaStatus = row.sla?.status;
@@ -530,10 +608,12 @@ async function loadAttentionQueue() {
         <div style="display:flex;gap:4px;flex-wrap:wrap;margin:2px 0;">${reasonsHtml} ${slaBadge} ${botBadge} ${metaBadge}</div>
         <small>${escapeHtml(row.last_message || row.reason || '')}</small>
       </button>
-      <span>${row.assigned_to ? `Assigned: ${escapeHtml(row.assigned_to)}` : 'Unassigned'}</span>
-      <button class="button button-outline button-small" data-attention-action="assign" data-conversation-id="${row.conversation_id}">${row.assigned_to ? 'Reassign' : 'Assign to me'}</button>
-      <button class="button button-outline button-small" data-attention-action="toggle-bot" data-conversation-id="${row.conversation_id}" data-bot-paused="${Boolean(row.bot_paused)}">${row.bot_paused ? 'Resume' : 'Take Over'}</button>
-      <button class="button button-dark button-small" data-attention-action="resolve" data-conversation-id="${row.conversation_id}">Resolve</button>
+      <span class="attention-assignee">${row.assigned_to ? `Assigned to ${escapeHtml(row.assigned_to)}` : 'Unassigned'}</span>
+      <div class="attention-actions">
+        <button class="button button-outline button-small" data-attention-action="assign" data-conversation-id="${row.conversation_id}">${row.assigned_to ? 'Reassign' : 'Assign to me'}</button>
+        <button class="button button-outline button-small" data-attention-action="toggle-bot" data-conversation-id="${row.conversation_id}" data-bot-paused="${Boolean(row.bot_paused)}">${row.bot_paused ? 'Resume' : 'Take Over'}</button>
+        <button class="button button-dark button-small" data-attention-action="resolve" data-conversation-id="${row.conversation_id}">Resolve</button>
+      </div>
     </article>`;
   }).join('');
   $('#attention-list').innerHTML = offset ? $('#attention-list').innerHTML + rowsHtml : rowsHtml || '<p class="empty-state">No unresolved escalations.</p>';
@@ -541,22 +621,38 @@ async function loadAttentionQueue() {
 }
 function addChatMessage(sender, text, deliveryStatus = null, messageId = null) {
   const log = $('#chat-log'); log.querySelector('.chat-welcome')?.remove();
-  const message = document.createElement('div'); message.className = `chat-message ${sender}`; message.textContent = text;
+  const message = document.createElement('div');
+  // Only a message arriving into an open thread animates; replaying a history
+  // should not look like twenty messages landing at once.
+  const isLive = log.childElementCount > 0 && !log.dataset.loadingHistory;
+  message.className = `chat-message ${sender}${isLive ? ' is-new' : ''}`;
+  message.textContent = text;
   if (deliveryStatus === 'failed' && messageId && state.selectedConversationId) {
     const retry = document.createElement('button'); retry.className = 'text-button retry-button'; retry.textContent = 'Delivery failed · retry ↻'; retry.dataset.retryMessage = messageId; message.append(retry);
   }
   log.append(message); log.scrollTop = log.scrollHeight;
+}
+function markActiveThread() {
+  $$('#thread-list [data-thread-id]').forEach(row => {
+    const isOpen = row.dataset.threadId === String(state.selectedConversationId ?? '');
+    row.classList.toggle('active', isOpen);
+    if (isOpen) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current');
+  });
 }
 async function openThread(id, customerId) {
   try {
     const data = await api(`/conversations/${id}`);
     state.selectedConversationId = id;
     state.selectedCustomer = customerId;
+    markActiveThread();
     state.channel = data.channel;
     state.currentConversation = data;
     $('#chat-status').textContent = `${customerId} · ${channelMeta(data.channel).label}`;
-    $('#chat-log').innerHTML = '';
+    const log = $('#chat-log');
+    log.innerHTML = '';
+    log.dataset.loadingHistory = 'true';
     for (const message of data.messages) addChatMessage(message.sender === 'customer' ? 'customer' : message.sender, message.text, message.delivery_status, message.message_id);
+    delete log.dataset.loadingHistory;
 
     const toolbar = $('#inbox-toolbar');
     if (toolbar) {
@@ -684,10 +780,11 @@ async function createProduct(event) {
   finally { button.disabled = false; }
 }
 async function checkLLM(button) {
+  const originalLabel = button.innerHTML;
   button.disabled = true; button.textContent = 'Checking live model…';
   try { const result = await api('/llm/check',{method:'POST'}); toast(result.ok ? `Live model responded (${result.model}).` : `AI check failed: ${result.error || 'No response'}`); }
   catch(error) { toast(error.message); }
-  finally { button.disabled = false; button.innerHTML = 'Test live AI ↗'; await loadConnections(); }
+  finally { button.disabled = false; button.innerHTML = originalLabel; await loadConnections(); }
 }
 function setAuthMode(mode) {
   state.authMode = mode;
@@ -864,6 +961,8 @@ function bind() {
     catch(error) { toast(error.message); }
   });
   $('#test-llm').addEventListener('click',event => checkLLM(event.currentTarget));
+  // The status pill reads "test connection"; it now does that instead of just saying it.
+  $('#llm-pill').addEventListener('click',event => checkLLM(event.currentTarget));
   $('#orders-list').addEventListener('click',async event => {
     const button = event.target.closest('[data-fulfill],[data-pickup],[data-track]'); if(!button) return;
     const row = button.closest('[data-order-id]'); button.disabled = true;

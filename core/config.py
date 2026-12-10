@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     STORE_LOCALE: str = "en-IN"
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-1.5-flash"
+    # A chat turn waits on this call. When Gemini is throttling, retrying for half a
+    # minute reads as a dead bot, so give up quickly and route deterministically.
+    GEMINI_TIMEOUT_SECONDS: float = 8
+    GEMINI_MAX_ATTEMPTS: int = 2
     STORE_CHECKOUT_URL: str = ""
     BRAND_VOICE_CAPTIONS_PATH: str = ""
     SMTP_HOST: str = ""
@@ -75,6 +79,9 @@ class Settings(BaseSettings):
     TELEGRAM_POLLING_ENABLED: bool = False
     TELEGRAM_POLL_TENANT_ID: str = ""
     TELEGRAM_POLL_TIMEOUT_SECONDS: int = 25
+    # Shows "typing..." while a turn is worked out. Tests turn it off so no suite
+    # makes an outbound call; USE_MOCKS deliberately does not gate channel transport.
+    TELEGRAM_TYPING_INDICATOR: bool = True
     LLM_INPUT_COST_PER_MILLION: float = 0
     LLM_OUTPUT_COST_PER_MILLION: float = 0
     META_GRAPH_API_VERSION: str = "v26.0"

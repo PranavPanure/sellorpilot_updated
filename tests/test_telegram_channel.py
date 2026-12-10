@@ -16,7 +16,11 @@ from datetime import timedelta
 from unittest.mock import MagicMock
 
 import httpx
+import time
+from types import SimpleNamespace
+
 import pytest
+from sqlalchemy.exc import OperationalError
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -26,6 +30,7 @@ from api.main import app
 from api.routes_chat import SellerReplyPayload, send_seller_reply
 from core.channels import (
     Channel,
+    TelegramProviderError,
     MetaChannel,
     TelegramChannel,
     WebsiteChannel,
@@ -811,3 +816,431 @@ def test_telegram_plain_start_and_unsupported_update(test_env, monkeypatch):
     )
     assert res_unsupported.status_code == 200
     assert res_unsupported.json().get("ignored") == "unsupported_event"
+
+
+def test_telegram_start_clears_an_unfinished_checkout(test_env, monkeypatch):
+    """/start abandons a half-collected order instead of resuming its prompts.
+
+    A live thread sat at the PIN-code step: /start sent the welcome text but left the
+    checkout fields in conversation state, so the next message was answered with the
+    PIN prompt again, and the customer had no way back to browsing.
+    """
+    client = test_env["client"]
+    db = test_env["db"]
+    monkeypatch.setattr("core.channels.TelegramChannel.send_buttons", lambda *args, **kwargs: {"ok": True})
+
+    chat_id = "556677"
+    token = current_tenant_id.set("tenant-alpha")
+    try:
+        conv = ConversationORM(
+            tenant_id="tenant-alpha",
+            customer_id=chat_id,
+            channel="telegram",
+            state={
+                "active_product_id": "prod-ring-1",
+                "checkout_step": "need_pin",
+                "pending_question": "checkout_pin",
+                "checkout_name": "Priya Sharma",
+                "checkout_phone": "9876543210",
+                "checkout_address": "203, Chintamani Nagar, Pune",
+            },
+            created_at=utcnow(),
+            updated_at=utcnow(),
+        )
+        db.add(conv)
+        db.commit()
+
+        res = client.post(
+            "/webhooks/telegram/tenant-alpha",
+            headers={"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"},
+            json={
+                "update_id": 88010,
+                "message": {
+                    "message_id": 40,
+                    "chat": {"id": int(chat_id), "type": "private"},
+                    "text": "/start",
+                },
+            },
+        )
+        assert res.status_code == 200
+        assert res.json().get("started") is True
+
+        db.expire_all()
+        refreshed = db.query(ConversationORM).filter_by(customer_id_hash=conv.customer_id_hash).first()
+        state = refreshed.state or {}
+        for field in ("checkout_step", "pending_question", "checkout_name",
+                      "checkout_phone", "checkout_address", "checkout_pin"):
+            assert not state.get(field), f"{field} survived /start"
+    finally:
+        current_tenant_id.reset(token)
+
+
+def _capture_sends(monkeypatch):
+    """Record what the bot would send instead of calling Telegram."""
+    sent: list[dict] = []
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.send_buttons",
+        lambda self, chat_id, text, buttons: sent.append(
+            {"chat_id": chat_id, "text": text, "buttons": buttons}
+        ) or {"ok": True},
+    )
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.send_text",
+        lambda self, chat_id, text: sent.append({"chat_id": chat_id, "text": text, "buttons": []})
+        or {"ok": True},
+    )
+    return sent
+
+
+def _post_update(client, update_id, body):
+    return client.post(
+        "/webhooks/telegram/tenant-alpha",
+        headers={"X-Telegram-Bot-Api-Secret-Token": "secret_token_alpha_xyz_123"},
+        json={"update_id": update_id, **body},
+    )
+
+
+def test_telegram_start_opens_the_tappable_main_menu(test_env, monkeypatch):
+    """/start offers the menu so a customer never has to guess what to type."""
+    sent = _capture_sends(monkeypatch)
+
+    res = _post_update(test_env["client"], 89001, {
+        "message": {"message_id": 101, "chat": {"id": 991001, "type": "private"}, "text": "/start"},
+    })
+    assert res.status_code == 200
+
+    callbacks = [b["callback_data"] for b in sent[-1]["buttons"]]
+    assert callbacks == [
+        "menu:catalog", "menu:stock", "menu:orders", "escalate_human", "menu:help",
+    ]
+
+
+def test_telegram_menu_catalog_lists_the_sellers_products(test_env, monkeypatch):
+    """The catalog screen is built from the tenant's own active products."""
+    sent = _capture_sends(monkeypatch)
+
+    res = _post_update(test_env["client"], 89002, {
+        "callback_query": {
+            "id": "cq-menu-catalog",
+            "from": {"id": 991002},
+            "message": {"message_id": 102, "chat": {"id": 991002, "type": "private"}},
+            "data": "menu:catalog",
+        },
+    })
+    assert res.status_code == 200
+
+    screen = sent[-1]
+    assert "Silver Moon Ring" in [b["text"] for b in screen["buttons"]]
+    assert {"text": "⬅️ Back to menu", "callback_data": "menu:main"} in screen["buttons"]
+    assert any(b["callback_data"] == "product:prod-ring-1" for b in screen["buttons"])
+
+
+def test_telegram_stock_screen_answers_availability_without_typing(test_env, monkeypatch):
+    """Tapping a piece on the stock screen reports its real inventory level."""
+    sent = _capture_sends(monkeypatch)
+
+    res = _post_update(test_env["client"], 89003, {
+        "callback_query": {
+            "id": "cq-stock-ring",
+            "from": {"id": 991003},
+            "message": {"message_id": 103, "chat": {"id": 991003, "type": "private"}},
+            "data": "stock:prod-ring-1",
+        },
+    })
+    assert res.status_code == 200
+
+    screen = sent[-1]
+    assert "Silver Moon Ring" in screen["text"]
+    assert "10 in stock" in screen["text"]
+    assert "1,200" in screen["text"]
+    assert any(b["callback_data"] == "confirm_order" for b in screen["buttons"])
+
+
+def test_telegram_typed_command_reaches_the_same_screen(test_env, monkeypatch):
+    """"/stock" typed by hand serves the menu screen, not a language-model reply."""
+    sent = _capture_sends(monkeypatch)
+
+    res = _post_update(test_env["client"], 89004, {
+        "message": {"message_id": 104, "chat": {"id": 991004, "type": "private"}, "text": "/stock"},
+    })
+    assert res.status_code == 200
+    assert res.json().get("menu_screen") == "menu:stock"
+    assert any(b["callback_data"] == "stock:prod-ring-1" for b in sent[-1]["buttons"])
+
+
+def test_telegram_order_screen_without_an_order_points_somewhere_useful(test_env, monkeypatch):
+    """Track-my-order with no order explains what to do next instead of dead-ending."""
+    sent = _capture_sends(monkeypatch)
+
+    res = _post_update(test_env["client"], 89005, {
+        "callback_query": {
+            "id": "cq-orders",
+            "from": {"id": 991005},
+            "message": {"message_id": 105, "chat": {"id": 991005, "type": "private"}},
+            "data": "menu:orders",
+        },
+    })
+    assert res.status_code == 200
+
+    screen = sent[-1]
+    assert "couldn't find an order" in screen["text"]
+    assert any(b["callback_data"] == "menu:catalog" for b in screen["buttons"])
+
+
+def test_telegram_menu_buttons_are_laid_out_two_per_row():
+    """Menu entries pair up; one-off actions keep a row to themselves."""
+    tg = TelegramChannel()
+    captured: dict = {}
+    tg._post = lambda method, payload, retries=3: captured.update(payload) or {"ok": True}
+
+    tg.send_buttons("chat-1", "Pick one", [
+        {"text": "Browse", "callback_data": "menu:catalog"},
+        {"text": "Stock", "callback_data": "menu:stock"},
+        {"text": "Orders", "callback_data": "menu:orders"},
+        {"text": "Talk to a person", "callback_data": "escalate_human"},
+    ])
+
+    rows = captured["reply_markup"]["inline_keyboard"]
+    assert [len(row) for row in rows] == [2, 1, 1]
+    assert rows[-1][0]["callback_data"] == "escalate_human"
+
+
+def test_telegram_set_my_commands_publishes_the_command_menu():
+    """The ☰ button lists the bot's commands, and a transport failure is not fatal."""
+    from api.telegram_menu import BOT_COMMANDS
+
+    tg = TelegramChannel()
+    calls: list[tuple] = []
+    tg._post = lambda method, payload, retries=3: calls.append((method, payload)) or {"ok": True}
+
+    result = tg.set_my_commands(BOT_COMMANDS)
+    assert result["ok"] is True
+    assert [method for method, _ in calls] == ["setMyCommands", "setChatMenuButton"]
+    assert {"command": "stock", "description": "Check what is in stock"} in calls[0][1]["commands"]
+
+    def boom(method, payload, retries=3):
+        raise TelegramProviderError("telegram unreachable")
+
+    tg._post = boom
+    assert tg.set_my_commands(BOT_COMMANDS)["ok"] is False
+
+
+def test_telegram_menu_help_and_unknown_screens_return_to_the_menu(test_env, monkeypatch):
+    """Help explains the options; an unrecognised screen falls back to the main menu."""
+    sent = _capture_sends(monkeypatch)
+
+    _post_update(test_env["client"], 89006, {
+        "callback_query": {
+            "id": "cq-help", "from": {"id": 991006},
+            "message": {"message_id": 106, "chat": {"id": 991006, "type": "private"}},
+            "data": "menu:help",
+        },
+    })
+    help_screen = sent[-1]
+    assert "Browse products" in help_screen["text"]
+    assert help_screen["buttons"] == [{"text": "⬅️ Back to menu", "callback_data": "menu:main"}]
+
+    _post_update(test_env["client"], 89007, {
+        "callback_query": {
+            "id": "cq-unknown", "from": {"id": 991006},
+            "message": {"message_id": 107, "chat": {"id": 991006, "type": "private"}},
+            "data": "menu:does-not-exist",
+        },
+    })
+    assert [b["callback_data"] for b in sent[-1]["buttons"]][0] == "menu:catalog"
+
+
+def test_telegram_product_screen_handles_sold_out_and_removed_pieces(test_env, monkeypatch):
+    """A sold-out piece offers restock contact; a removed one re-lists what is left."""
+    sent = _capture_sends(monkeypatch)
+    db = test_env["db"]
+
+    token = current_tenant_id.set("tenant-alpha")
+    try:
+        item = db.query(InventoryItemORM).filter_by(product_id="prod-ring-1").one()
+        item.quantity = 0
+        db.commit()
+
+        _post_update(test_env["client"], 89008, {
+            "callback_query": {
+                "id": "cq-soldout", "from": {"id": 991008},
+                "message": {"message_id": 108, "chat": {"id": 991008, "type": "private"}},
+                "data": "product:prod-ring-1",
+            },
+        })
+        screen = sent[-1]
+        assert "sold out right now" in screen["text"]
+        assert any(b["callback_data"] == "escalate_human" for b in screen["buttons"])
+        assert not any(b["callback_data"] == "confirm_order" for b in screen["buttons"])
+
+        _post_update(test_env["client"], 89009, {
+            "callback_query": {
+                "id": "cq-missing", "from": {"id": 991008},
+                "message": {"message_id": 109, "chat": {"id": 991008, "type": "private"}},
+                "data": "product:prod-does-not-exist",
+            },
+        })
+        assert "isn't in the collection any more" in sent[-1]["text"]
+
+        item.quantity = 10
+        db.commit()
+    finally:
+        current_tenant_id.reset(token)
+
+
+def test_telegram_order_screen_shows_the_latest_order(test_env, monkeypatch):
+    """Track-my-order reports the customer's most recent order and its status."""
+    from db.conversation_models import OrderORM
+    from db.pii import customer_lookup_hash as _hash
+
+    sent = _capture_sends(monkeypatch)
+    db = test_env["db"]
+    chat_id = "991010"
+
+    token = current_tenant_id.set("tenant-alpha")
+    try:
+        db.add(OrderORM(
+            tenant_id="tenant-alpha",
+            order_id="SP-MENU-1",
+            customer_id=chat_id,
+            customer_id_hash=_hash(chat_id, "tenant-alpha"),
+            product_id="prod-ring-1",
+            product_name="Silver Moon Ring",
+            quantity=1,
+            unit_price=1200.0,
+            status="awaiting_payment",
+            created_at=utcnow(),
+        ))
+        db.commit()
+
+        _post_update(test_env["client"], 89010, {
+            "callback_query": {
+                "id": "cq-order-1", "from": {"id": int(chat_id)},
+                "message": {"message_id": 110, "chat": {"id": int(chat_id), "type": "private"}},
+                "data": "menu:orders",
+            },
+        })
+
+        screen = sent[-1]
+        assert "SP-MENU-1" in screen["text"]
+        assert "awaiting payment" in screen["text"]
+    finally:
+        current_tenant_id.reset(token)
+
+
+def test_telegram_menu_words_and_commands_resolve_to_screens():
+    """Typed words map to the same screens as the buttons; other text does not."""
+    from api.telegram_menu import resolve_command
+
+    assert resolve_command("/catalog") == "menu:catalog"
+    assert resolve_command("/support") == "escalate_human"
+    assert resolve_command("  MENU  ") == "menu:main"
+    assert resolve_command("/stock@AlphaStoreBot") == "menu:stock"
+    assert resolve_command("do you have the moonstone ring") is None
+
+
+def test_telegram_polling_worker_publishes_the_command_menu(test_env, monkeypatch):
+    """A bot configured by token alone still gets its command menu registered."""
+    from api import telegram_worker
+
+    published: list[list[dict]] = []
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.set_my_commands",
+        lambda self, commands: published.append(commands) or {"ok": True},
+    )
+
+    telegram_worker._register_command_menu("tenant-alpha")
+    assert published and {"command": "catalog", "description": "Browse products"} in published[0]
+
+    # A failure here must not stop the worker from starting.
+    monkeypatch.setattr(
+        "core.channels.TelegramChannel.set_my_commands",
+        lambda self, commands: (_ for _ in ()).throw(RuntimeError("telegram down")),
+    )
+    telegram_worker._register_command_menu("tenant-alpha")
+
+
+def test_a_failed_turn_tells_the_customer_instead_of_going_silent(test_env, monkeypatch):
+    """A locked database once swallowed a checkout reply, stranding the customer.
+
+    The reservation UPDATE raised "database is locked" at the final step of a live
+    order, the turn rolled back, and nothing was sent - so the next thing the customer
+    typed was answered with the previous prompt, as if the bot had ignored them.
+    """
+    client = test_env["client"]
+    sent = _capture_sends(monkeypatch)
+
+    def _explode(*args, **kwargs):
+        raise OperationalError("UPDATE inventory_items", {}, Exception("database is locked"))
+
+    monkeypatch.setattr("api.routes_telegram.process_incoming_message", _explode)
+
+    response = _post_update(client, 94321, {
+        "message": {
+            "message_id": 7001,
+            "chat": {"id": 5148563212},
+            "from": {"id": 5148563212, "first_name": "Lalit"},
+            "text": "411046",
+        }
+    })
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "processing_failed"
+    assert sent, "the customer must hear something when the turn fails"
+    notice = sent[-1]["text"].lower()
+    assert "something went wrong" in notice
+    assert "once more" in notice
+
+
+def test_typing_indicator_runs_for_the_length_of_a_slow_turn(monkeypatch):
+    """A slow turn shows "typing..." instead of silence, and refreshes it.
+
+    Telegram clears the indicator after about five seconds, so one call at the start
+    is not enough: a 35-second model call looked exactly like a bot that had stopped.
+    """
+    import api.routes_telegram as routes_telegram
+
+    monkeypatch.setattr("api.routes_telegram.settings.TELEGRAM_TYPING_INDICATOR", True, raising=False)
+    monkeypatch.setattr("api.routes_telegram.TYPING_REFRESH_SECONDS", 0.01)
+
+    pings: list[str] = []
+    channel = SimpleNamespace(send_typing=lambda chat_id: pings.append(chat_id))
+
+    with routes_telegram._typing_while_working(channel, "555"):
+        time.sleep(0.08)
+
+    assert len(pings) >= 2, "the indicator must be refreshed, not sent once"
+    assert set(pings) == {"555"}
+
+    settled = len(pings)
+    time.sleep(0.05)
+    assert len(pings) == settled, "the refresh must stop once the reply is ready"
+
+
+def test_typing_indicator_can_be_switched_off(monkeypatch):
+    """Tests run with it off, so no suite makes an outbound Telegram call."""
+    import api.routes_telegram as routes_telegram
+
+    monkeypatch.setattr("api.routes_telegram.settings.TELEGRAM_TYPING_INDICATOR", False, raising=False)
+    pings: list[str] = []
+    channel = SimpleNamespace(send_typing=lambda chat_id: pings.append(chat_id))
+
+    with routes_telegram._typing_while_working(channel, "555"):
+        pass
+
+    assert pings == []
+
+
+def test_a_failed_typing_ping_never_costs_the_customer_a_reply(monkeypatch):
+    """The indicator is cosmetic; a Telegram outage on it must not break the turn."""
+    import api.routes_telegram as routes_telegram
+
+    monkeypatch.setattr("api.routes_telegram.settings.TELEGRAM_TYPING_INDICATOR", True, raising=False)
+    monkeypatch.setattr("api.routes_telegram.TYPING_REFRESH_SECONDS", 0.01)
+
+    def _explode(chat_id):
+        raise TelegramProviderError("sendChatAction failed")
+
+    channel = SimpleNamespace(send_typing=_explode)
+    with routes_telegram._typing_while_working(channel, "555"):
+        time.sleep(0.03)

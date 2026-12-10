@@ -397,9 +397,21 @@ class GeminiClient:
         if self.api_key:
             try:
                 from google import genai
+                from google.genai import types as genai_types
                 # google-genai replaces the end-of-life google-generativeai package. The
                 # client is model-agnostic, so the model name travels with each request.
-                self._client = genai.Client(api_key=self.api_key)
+                # A customer is waiting on every one of these calls, so cap the wait: the
+                # SDK's default retry ladder kept a throttled model (HTTP 503) busy for
+                # ~35 seconds before the deterministic fallback could answer at all.
+                self._client = genai.Client(
+                    api_key=self.api_key,
+                    http_options=genai_types.HttpOptions(
+                        timeout=int(settings.GEMINI_TIMEOUT_SECONDS * 1000),
+                        retry_options=genai_types.HttpRetryOptions(
+                            attempts=settings.GEMINI_MAX_ATTEMPTS,
+                        ),
+                    ),
+                )
             except ImportError:
                 self.last_error = "The google-genai package is not installed."
                 logger.warning("google-genai package not installed; live Gemini calls are unavailable.")

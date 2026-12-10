@@ -7,21 +7,48 @@ Architectural Viva Notes:
    FastAPI request worker threads with SQLite.
 """
 
-from typing import Generator
-from sqlalchemy import create_engine, inspect, text
+from typing import Any, Generator
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from core.config import settings
 
+# How long a statement waits for a competing writer before giving up. SQLite's own
+# default is five seconds, which a chat checkout can exceed while the dashboard polls:
+# the reservation UPDATE then failed with "database is locked", the customer's order was
+# never written and no reply was sent at all.
+SQLITE_BUSY_TIMEOUT_SECONDS = 30
+
 # Engine configuration
-connect_args = {}
+connect_args: dict[str, Any] = {}
 if settings.DATABASE_URL.startswith("sqlite"):
     connect_args["check_same_thread"] = False
+    connect_args["timeout"] = SQLITE_BUSY_TIMEOUT_SECONDS
 
 engine = create_engine(
     settings.DATABASE_URL,
     connect_args=connect_args,
     echo=settings.DEBUG,
 )
+
+
+@event.listens_for(engine, "connect")
+def _apply_sqlite_pragmas(dbapi_connection, connection_record) -> None:
+    """Let readers and a writer share the database instead of locking each other out.
+
+    In SQLite's default rollback-journal mode a single reader blocks every writer, so
+    the workspace polling conversations was enough to make an order write fail. WAL
+    keeps readers out of the writer's way, and the busy timeout makes the remaining
+    contention a short wait rather than an error.
+    """
+    if engine.dialect.name != "sqlite":
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
+    finally:
+        cursor.close()
 
 # Shared sessionmaker
 SessionLocal = sessionmaker(

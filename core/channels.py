@@ -333,23 +333,42 @@ class TelegramChannel:
         keyboard: list[list[dict[str, str]]] = []
         size_row: list[dict[str, str]] = []
 
+        pair_row: list[dict[str, str]] = []
+
+        def flush_rows() -> None:
+            nonlocal size_row, pair_row
+            if size_row:
+                keyboard.append(size_row)
+                size_row = []
+            if pair_row:
+                keyboard.append(pair_row)
+                pair_row = []
+
         for btn in buttons:
             label = btn.get("text", "")
             data = btn.get("callback_data", "")
             item = {"text": label, "callback_data": data}
             if data.startswith("size:"):
+                if pair_row:
+                    keyboard.append(pair_row)
+                    pair_row = []
                 size_row.append(item)
                 if len(size_row) == 3:
                     keyboard.append(size_row)
                     size_row = []
-            else:
+            elif data.startswith(("menu:", "stock:")):
                 if size_row:
                     keyboard.append(size_row)
                     size_row = []
+                pair_row.append(item)
+                if len(pair_row) == 2:
+                    keyboard.append(pair_row)
+                    pair_row = []
+            else:
+                flush_rows()
                 keyboard.append([item])
 
-        if size_row:
-            keyboard.append(size_row)
+        flush_rows()
 
         # Send leading chunks as plain text if split, attach keyboard to the last chunk
         for chunk in chunks[:-1]:
@@ -362,6 +381,33 @@ class TelegramChannel:
             "reply_markup": {"inline_keyboard": keyboard},
         }
         return self._post("sendMessage", payload)
+
+    def send_typing(self, recipient_id: str) -> dict[str, Any]:
+        """Show "typing..." in the chat while a turn is being worked out.
+
+        Telegram clears the indicator after about five seconds or when the next
+        message lands, so a slow turn calls this repeatedly. Never raises: a missing
+        indicator must not cost the customer their reply.
+        """
+        try:
+            return self._post("sendChatAction", {"chat_id": recipient_id, "action": "typing"})
+        except Exception as exc:
+            logger.debug("Could not send Telegram typing indicator: %s", exc)
+            return {"ok": False, "error": type(exc).__name__}
+
+    def set_my_commands(self, commands: list[dict[str, str]]) -> dict[str, Any]:
+        """Publish the bot's command list, shown behind Telegram's menu button.
+
+        Failing to register the menu must never fail the seller's connect flow, so
+        transport errors are logged and reported rather than raised.
+        """
+        try:
+            result = self._post("setMyCommands", {"commands": commands})
+            self._post("setChatMenuButton", {"menu_button": {"type": "commands"}})
+            return result
+        except Exception as exc:
+            logger.warning("Could not register Telegram command menu: %s", exc)
+            return {"ok": False, "error": type(exc).__name__}
 
     def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> dict[str, Any]:
         """Acknowledge a Telegram button callback query so the loading spinner stops."""

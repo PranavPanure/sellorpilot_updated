@@ -171,7 +171,11 @@ def test_multiturn_scenario_a_ring_sizes_price_take_confirm(multiturn_client):
 
     with SessionLocal() as db:
         conv = db.query(ConversationORM).filter_by(id=res5["conversation_id"]).one()
-        assert conv.state.get("pending_question") is None
+        # No hosted checkout is configured for this store, so the confirmation opens the
+        # in-chat delivery-detail flow. It used to point the customer at a "secure
+        # checkout" that does not exist and leave the conversation with nothing pending.
+        assert conv.state.get("pending_question") == "checkout_name"
+        assert conv.state.get("checkout_step") == "need_name"
 
 
 # ==============================================================================

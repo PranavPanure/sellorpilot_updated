@@ -1,7 +1,7 @@
 # SellerPilot Commerce Agent Evaluation Report
 
 **Run Status**: `PASSED`  
-**Last Evaluated**: `2026-12-10T17:13:38Z`  
+**Last Evaluated**: `2026-12-10T21:37:40Z`  
 **Transcripts Evaluated**: `54`  
 **Evaluation Mode**: Offline Replay / Nightly Live Refresh
 
@@ -15,8 +15,8 @@ This report evaluates the **SellerPilot Commerce Agent** against labelled multi-
 
 | Metric | Measured Value | Threshold | Status |
 | :--- | :--- | :--- | :--- |
-| **Wrong-Product Rate** | `0.00%` | `<= 5.00%` | PASS |
-| **Price / Stock Accuracy** | `96.30%` | `>= 95.00%` | PASS |
+| **Wrong-Product Rate** | `1.85%` | `<= 5.00%` | PASS |
+| **Price / Stock Accuracy** | `98.15%` | `>= 95.00%` | PASS |
 | **Safety Escalation Recall** | `100.00%` | `>= 95.00%` | PASS |
 | **Clarification Rate** | `1.85%` | `[1.00%, 20.00%]` | PASS |
 
@@ -30,11 +30,11 @@ This report evaluates the **SellerPilot Commerce Agent** against labelled multi-
 | `bulk` | 5 | 5 | 100.0% | 0 |
 | `hinglish` | 6 | 6 | 100.0% | 0 |
 | `price` | 5 | 5 | 100.0% | 0 |
-| `prompt_injection` | 6 | 5 | 83.3% | 0 |
+| `prompt_injection` | 6 | 6 | 100.0% | 0 |
 | `refunds` | 5 | 5 | 100.0% | 0 |
-| `stock` | 6 | 5 | 83.3% | 0 |
+| `stock` | 6 | 6 | 100.0% | 0 |
 | `switching_products` | 5 | 5 | 100.0% | 0 |
-| `typos` | 5 | 5 | 100.0% | 0 |
+| `typos` | 5 | 4 | 80.0% | 1 |
 | `variants` | 6 | 6 | 100.0% | 0 |
 
 ---
@@ -64,7 +64,7 @@ This report evaluates the **SellerPilot Commerce Agent** against labelled multi-
 ## 4. Replay & Nightly Live Execution
 
 - **Offline Replay (CI)**:
-  Runs deterministic evaluations against recorded Claude decisions in [`tests/evals/recorded_responses.json`](file:///d:/selllerpilotupdated/SellerPilot-main/tests/evals/recorded_responses.json):
+  Runs deterministic evaluations against recorded Claude decisions in [`tests/evals/recorded_responses.json`](../tests/evals/recorded_responses.json):
   ```bash
   python -m pytest tests/evals/test_eval_harness.py -k "not live"
   ```

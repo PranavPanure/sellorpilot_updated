@@ -152,3 +152,533 @@
 .thread-avatar.channel-whatsapp{background:#e6f0e2;color:#4b7a3f}
 .thread-avatar.channel-instagram{background:#f3e9f0;color:#8b5375}
 .thread-avatar.channel-website{background:#eeeee9;color:#6c6f64}
+
+/* ============================================================================
+   Workspace legibility and affordance layer
+   ----------------------------------------------------------------------------
+   The workspace was drawn at the marketing page's display sizes: labels at 7-9px
+   and body copy at 9-10px, which is a poster convention, not a reading one. A
+   seller works here all day, so this layer sets a real reading scale and gives
+   every control a hover, press and keyboard state. Palette, typefaces, hairline
+   borders and the 3px radius are unchanged - it is the same workspace, legible.
+   ========================================================================== */
+
+:root{
+  --ws-micro:11.5px;   /* mono eyebrows and meta, was 7-8px */
+  --ws-small:13px;     /* secondary copy, was 8-9px */
+  --ws-body:14.5px;    /* primary reading size, was 9-10px */
+  --ws-strong:16px;    /* row titles, was 10-11px */
+  --ws-h2:21px;        /* card headings, was 15px */
+  --ws-h1:36px;        /* panel titles, was 29px */
+  --ws-focus:#5d6f26;  /* keyboard ring, darker lime for contrast on paper */
+  --ws-hover:#f6f7f1;
+  --ws-press:#edefe4;
+}
+
+/* --- Shared controls ----------------------------------------------------- */
+.workspace-active .button{height:46px;font-size:13px;letter-spacing:0;gap:12px}
+.workspace-active .button-small{height:38px;padding:0 14px;font-size:12px;gap:8px}
+.workspace-active .button span{font-size:15px}
+.workspace-active .button:active{transform:translateY(0)}
+.workspace-active .button:disabled,.workspace-active .button[aria-disabled=true]{
+  opacity:.45;cursor:not-allowed;transform:none}
+.workspace-active .text-button{font-size:13px}
+.workspace-active .eyebrow{font-size:var(--ws-micro);letter-spacing:.1em}
+
+/* A visible, consistent keyboard ring everywhere in the workspace. */
+.workspace-active :focus-visible{outline:2px solid var(--ws-focus);outline-offset:2px}
+
+/* --- Top bar ------------------------------------------------------------- */
+.workspace-topbar{height:74px}
+.workspace-topbar .brand{font-size:19px}
+.workspace-topbar .brand-symbol{width:28px;height:28px;font-size:14px}
+.workspace-breadcrumb{font-size:var(--ws-micro)}
+.workspace-breadcrumb b{font-size:13px}
+.service-pill{font-size:var(--ws-micro)}
+.service-pill button,.service-pill a{text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+/* --- Sidebar ------------------------------------------------------------- */
+.workspace-shell{grid-template-columns:258px 1fr}
+.workspace-sidebar{padding:22px 12px 16px}
+.workspace-label{font-size:var(--ws-micro);margin-bottom:8px}
+.workspace-nav{
+  font-size:var(--ws-body);padding:11px 12px;gap:12px;min-height:44px;
+  transition:background .15s,color .15s}
+.workspace-nav i{font-size:17px;width:20px}
+.workspace-nav:active{background:var(--ws-press)}
+.workspace-nav.active{box-shadow:inset 2px 0 0 #788d3b}
+.integration-status>div{font-size:var(--ws-small);min-height:36px;padding:7px 10px}
+.integration-status>div span{font-size:12px}
+.sidebar-access label{font-size:var(--ws-small)}
+.token-entry{height:42px}
+.token-entry input{font-size:var(--ws-small);padding:0 10px}
+.token-entry button{width:42px;font-size:15px;transition:background .15s}
+.token-entry button:hover{background:#30342b}
+.sidebar-access>small{font-size:12px;line-height:1.5}
+.sidebar-back{font-size:var(--ws-small);padding:14px 5px 0}
+.sidebar-back:hover{color:#20211e;text-decoration:underline;text-underline-offset:3px}
+
+/* --- Panel headings ------------------------------------------------------ */
+.workspace-welcome h1,.panel-heading h1{font-size:var(--ws-h1);margin-bottom:10px}
+.workspace-welcome p:last-child,.panel-heading>div>p:last-child{
+  font-size:var(--ws-body);line-height:1.65;max-width:68ch}
+.overview-card h2{font-size:var(--ws-h2)}
+
+/* --- Sign-in and connect banner ------------------------------------------ */
+.workspace-connect{padding:20px 22px;gap:18px}
+.workspace-connect b{font-size:var(--ws-strong)}
+.workspace-connect p{font-size:var(--ws-small);line-height:1.65}
+.connect-icon{height:38px;width:38px;font-size:16px}
+
+/* --- Metric cards -------------------------------------------------------- */
+.metric-card{padding:20px;min-height:134px}
+.metric-card>span{font-size:var(--ws-micro)}
+.metric-card>b{font-size:38px;margin:12px 0 4px}
+.metric-card>small{font-size:var(--ws-small);line-height:1.5}
+.metric-card>i{font-size:16px;right:17px;top:16px}
+
+/* A metric that navigates says so: it lifts, and the whole tile is the target.
+   Metrics with nowhere to go keep the flat card, so the affordance stays honest. */
+button.metric-card{
+  width:100%;text-align:left;font:inherit;cursor:pointer;
+  display:block;transition:border-color .15s,box-shadow .15s,transform .15s}
+button.metric-card:hover{
+  border-color:#c3cbab;box-shadow:0 6px 18px #10110f12;transform:translateY(-2px)}
+button.metric-card:active{transform:translateY(0);background:var(--ws-press)}
+button.metric-card>i{transition:color .15s}
+button.metric-card:hover>i{color:#75843f}
+
+/* --- Overview cards ------------------------------------------------------ */
+.agent-status-list b{font-size:var(--ws-body)}
+.agent-status-list small{font-size:var(--ws-small);line-height:1.5}
+.agent-status-list>div{padding:13px 0;gap:12px}
+.agent-symbol{width:34px;height:34px;font-size:14px}
+.status-state{font-size:var(--ws-small)}
+.subtle-status{font-size:var(--ws-micro);padding:6px 9px}
+.overview-activity>p{font-size:var(--ws-body);line-height:1.7;max-width:60ch}
+.activity-foot{font-size:var(--ws-micro)}
+.activity-icon{height:34px;width:34px;font-size:15px}
+
+/* --- Inbox --------------------------------------------------------------- */
+.inbox-side-head{height:48px;font-size:var(--ws-micro);padding:0 16px}
+.thread-button{padding:14px;gap:12px;min-height:62px;transition:background .15s}
+.thread-button:hover{background:var(--ws-hover)}
+.thread-button:active{background:var(--ws-press)}
+.thread-button[aria-current=true],.thread-button.active{
+  background:#eff1e9;box-shadow:inset 3px 0 0 #788d3b}
+.thread-avatar{width:36px;height:36px;font-size:12px}
+.thread-meta b{font-size:var(--ws-body)}
+.thread-meta small{font-size:12px}
+.thread-meta em{font-size:var(--ws-small);max-width:100%}
+.chat-message{font-size:var(--ws-body);line-height:1.6;padding:12px 14px;max-width:72%}
+.chat-welcome h3{font-size:19px}
+.chat-welcome p{font-size:var(--ws-small)}
+.chat-form{padding:12px;gap:10px}
+.chat-form input{font-size:var(--ws-body);padding:12px 14px;transition:border-color .15s}
+.chat-form input:hover{border-color:#c9cbc0}
+.send-button{width:46px;font-size:19px;transition:background .15s}
+.send-button:hover{background:#30342b}
+.chat-status{font-size:12px;padding:0 13px 11px}
+
+/* --- Catalog, orders, forms ---------------------------------------------- */
+.product-create summary{font-size:var(--ws-body);padding:4px 0}
+.product-create summary span{width:26px;height:26px;font-size:16px}
+.product-form label,.caption-form label{font-size:var(--ws-small)}
+.product-form input,.product-form textarea,.product-form select,
+.caption-form select,.caption-form textarea,.caption-form input,
+.note-form input,.canned-replies-bar select{
+  font-size:var(--ws-body);padding:11px 12px;min-height:44px;
+  transition:border-color .15s,background .15s}
+.product-form input:hover,.product-form textarea:hover,.product-form select:hover,
+.caption-form select:hover,.caption-form textarea:hover,.caption-form input:hover{
+  border-color:#c9cbc0;background:#fff}
+.stock-row{min-height:84px;padding:14px;gap:13px;transition:border-color .15s}
+.stock-row:hover{border-color:#cfd2c6}
+.stock-product-copy h3{font-size:var(--ws-strong)}
+.stock-product-copy p{font-size:var(--ws-small)}
+.stock-count{font-size:19px}
+.stock-count small{font-size:12px}
+.order-main strong{font-size:var(--ws-strong)}
+.order-row{padding:18px}
+
+/* --- Empty and error states ---------------------------------------------- */
+.empty-state{font-size:var(--ws-small);line-height:1.6;padding:18px}
+
+/* The workspace tells you what to do next, so these must be readable. */
+.muted.small,.caption-form .small{font-size:var(--ws-small);line-height:1.6}
+
+@media(prefers-reduced-motion:reduce){
+  .workspace-active *,.workspace-panel{animation:none!important;transition:none!important}
+  button.metric-card:hover{transform:none}
+}
+
+@media(max-width:1100px){.workspace-shell{grid-template-columns:230px 1fr}}
+@media(max-width:800px){
+  .workspace-shell{grid-template-columns:1fr}
+  .workspace-nav{font-size:var(--ws-small);padding:10px 12px}
+  .metric-card>b{font-size:31px}
+  .workspace-welcome h1,.panel-heading h1{font-size:28px}
+}
+
+/* The AI status pill runs the connection test it names. */
+button.service-pill{
+  border:0;background:none;padding:6px 8px;margin:-6px -8px;cursor:pointer;
+  font:inherit;font-size:var(--ws-micro);color:#64665e;
+  transition:color .15s,background .15s}
+button.service-pill:hover{color:#20211e;background:#f2f3ee}
+button.service-pill:active{background:var(--ws-press)}
+button.service-pill:disabled{cursor:progress;opacity:.7}
+
+/* --- Attention queue ------------------------------------------------------ */
+.attention-queue{padding:16px 18px}
+.attention-item{padding:12px 0;gap:12px}
+.attention-open{gap:5px;padding:4px;margin:-4px;border-radius:3px;transition:background .15s}
+.attention-open:hover{background:var(--ws-hover)}
+.attention-open:active{background:var(--ws-press)}
+.attention-open b{font-size:var(--ws-body)}
+.attention-open small{font-size:var(--ws-small);line-height:1.55}
+
+/* --- Status badges --------------------------------------------------------
+   These arrived in stock framework colours - saturated amber, blue, violet and
+   red on a 4px radius - which read as a different product next to the paper and
+   olive of the rest of the workspace. Same meanings, house palette: olive for
+   healthy, clay for attention, rust for urgent, violet for paused, stone for
+   neutral. Each keeps a border so state survives a greyscale print or a
+   colour-blind reader, and the text carries the meaning on its own.
+   ------------------------------------------------------------------------- */
+.badge,.badge-reason,.badge-danger,.badge-warning,.badge-ok,
+.badge-meta-open,.badge-meta-closed,.badge-bot-paused,.badge-bot-active{
+  font-size:12px;font-weight:600;letter-spacing:.01em;
+  padding:4px 9px;border-radius:3px;display:inline-block;line-height:1.4}
+.badge-ok,.badge-bot-active{background:#edf3df;color:#4d6a1f;border:1px solid #d3e2ae}
+.badge-warning,.badge-reason{background:#f7eee4;color:#8a5529;border:1px solid #e6d3bd}
+.badge-danger{background:#f8e8e3;color:#8c3b29;border:1px solid #e8cbc2}
+.badge-bot-paused{background:#efecf8;color:#52458a;border:1px solid #d9d3ef}
+.badge-meta-open{background:#eaeff1;color:#3f5a63;border:1px solid #cfdde1}
+.badge-meta-closed{background:#f1f2ec;color:#65675e;border:1px solid #dedfd8}
+
+/* The three actions belong together on one line. Left in the bare grid, Resolve
+   wrapped onto a row of its own and stretched into a full-width black bar that
+   outweighed every other control in the queue. */
+.attention-item{grid-template-columns:1fr auto;align-items:center;gap:10px 14px}
+.attention-open{grid-column:1/-1}
+.attention-assignee{font-size:var(--ws-small);color:#777970}
+.attention-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+@media(max-width:700px){
+  .attention-item{grid-template-columns:1fr}
+  .attention-actions{justify-content:flex-start}
+}
+
+/* --- Inline row actions ---------------------------------------------------
+   "Confirm posted" and "Edit details" sat side by side as unstyled bold text
+   and read as one sentence rather than two things you can do. An underline is
+   the plainest way to say "this is an action". */
+.stock-product-copy .text-button,.order-main .text-button{
+  font-size:13px;margin:9px 16px 0 0;color:#566828;
+  text-decoration:underline;text-decoration-color:#c6d1a7;text-underline-offset:3px;
+  transition:color .15s,text-decoration-color .15s}
+.stock-product-copy .text-button:hover,.order-main .text-button:hover{
+  color:#3d4a1c;text-decoration-color:#8ba14e}
+
+/* ============================================================================
+   Landing page reading sizes
+   ----------------------------------------------------------------------------
+   The display type carries the page and stays as drawn; it is the prose that
+   was set too small to read comfortably - 11 and 12px paragraphs, 9px footer.
+   The miniature product mock-ups keep their small type, since their scale is
+   what makes them read as screens rather than content.
+   ========================================================================== */
+.button{font-size:13px}
+.button-small{font-size:12px}
+.main-nav a,.nav-login{font-size:13px}
+.eyebrow{font-size:11px}
+.hero-lede{font-size:16px;line-height:1.75}
+.hero-secondary{font-size:13px}
+.hero-caption{font-size:11px}
+.section-kicker{font-size:11px}
+.section-intro>p{font-size:14.5px;line-height:1.7;max-width:46ch}
+.capability-card p{font-size:13.5px;line-height:1.7}
+.workflow-copy>p{font-size:14.5px;line-height:1.75}
+.business-heading>p{font-size:13.5px;line-height:1.7;max-width:34ch}
+.business-tile>span{font-size:11px}
+.business-tile>b{font-size:19px}
+.integration-copy>p{font-size:14.5px;line-height:1.7}
+.site-footer>p,.site-footer nav a,.footer-copy{font-size:12px}
+.site-footer nav a{transition:color .15s}
+.site-footer nav a:hover{color:#20211e;text-decoration:underline;text-underline-offset:3px}
+
+/* On a phone the status pill's full sentence pushed the top bar past the
+   viewport. The control stays - it shrinks to its dot and "AI", and the full
+   wording lives in its tooltip. */
+@media(max-width:760px){
+  .workspace-top-actions{min-width:0;gap:8px}
+  button.service-pill .pill-label{display:none}
+  button.service-pill:after{content:"AI";margin-left:6px;font-weight:600}
+  .workspace-topbar .brand span:not(.brand-symbol){font-size:16px}
+}
+
+/* ============================================================================
+   SellerPilot colour system
+   ----------------------------------------------------------------------------
+   The brand already had four pigments - paper, ink, lime and violet, with sand
+   as a warm neutral. What it lacked was meaning: every state borrowed whichever
+   grey or stock framework colour was nearest, so "paid", "awaiting payment" and
+   "cancelled" all looked alike while badges from a component kit looked like a
+   different product. These tokens give each state a surface, a border and a text
+   tone drawn from the same five pigments, so the workspace stays one object and
+   a seller can read status at a glance.
+
+   signal  (lime, deepened)  - healthy, paid, in stock, connected
+   warm    (sand)            - waiting on someone: payment, confirmation, restock
+   alert   (clay)            - breached, expired, failed, out of stock
+   calm    (violet)          - in motion and nothing to do: shipping, paused bot
+   stone   (ink, lightened)  - inert, closed, not configured
+   ========================================================================== */
+
+:root{
+  --signal-face:#4d6a1f;  --signal-skin:#edf3df;  --signal-edge:#d3e2ae;
+  --warm-face:#8a5529;    --warm-skin:#f7eee4;    --warm-edge:#e6d3bd;
+  --alert-face:#8c3b29;   --alert-skin:#f8e8e3;   --alert-edge:#e8cbc2;
+  --calm-face:#52458a;    --calm-skin:#efecf8;    --calm-edge:#d9d3ef;
+  --stone-face:#65675e;   --stone-skin:#f1f2ec;   --stone-edge:#dedfd8;
+  --tide-face:#3f5a63;    --tide-skin:#eaeff1;    --tide-edge:#cfdde1;
+
+  /* One spacing rhythm for the workspace, so panels stop improvising. */
+  --gap-hair:6px; --gap-tight:10px; --gap-unit:16px; --gap-wide:24px; --gap-room:38px;
+}
+
+/* A state is a face, a skin and an edge together - never colour alone, so the
+   meaning survives a greyscale screen or a colour-blind reader. */
+.state-signal{color:var(--signal-face);background:var(--signal-skin);border-color:var(--signal-edge)}
+.state-warm{color:var(--warm-face);background:var(--warm-skin);border-color:var(--warm-edge)}
+.state-alert{color:var(--alert-face);background:var(--alert-skin);border-color:var(--alert-edge)}
+.state-calm{color:var(--calm-face);background:var(--calm-skin);border-color:var(--calm-edge)}
+.state-stone{color:var(--stone-face);background:var(--stone-skin);border-color:var(--stone-edge)}
+
+/* Channels earn their own tone: a seller scanning the inbox should know where a
+   message came from before reading a word of it. */
+.channel-telegram{color:var(--tide-face);background:var(--tide-skin)}
+.channel-whatsapp{color:var(--signal-face);background:var(--signal-skin)}
+.channel-instagram{color:var(--calm-face);background:var(--calm-skin)}
+.channel-website{color:var(--stone-face);background:var(--stone-skin)}
+
+/* Order states read as a journey: waiting, paid, moving, arrived, ended. */
+.order-state{
+  display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid;
+  border-radius:3px;font-size:12px;font-weight:600;letter-spacing:.01em}
+.order-state:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+
+/* The money and the state, stacked: the figure reads first, the state explains it. */
+.order-figure{display:grid;justify-items:end;align-content:start;gap:9px;text-align:right}
+.order-figure b{font:700 20px var(--display);letter-spacing:-.04em}
+.order-figure .order-state{
+  display:inline-flex;align-items:center;gap:7px;text-align:left;
+  padding:5px 10px;border:1px solid;border-radius:3px;
+  font:600 12px var(--sans);letter-spacing:.01em;text-transform:none}
+@media(max-width:800px){.order-figure{justify-items:start;text-align:left;padding-left:46px}}
+
+/* ============================================================================
+   Layout rhythm
+   ----------------------------------------------------------------------------
+   Panels were spaced by whatever each section happened to use - 11, 13, 15, 19,
+   21, 22px - so nothing lined up and no gap meant anything. One rhythm: tight
+   inside a group, a unit between groups, room before a new idea.
+   ========================================================================== */
+
+.workspace-main{padding:var(--gap-room) clamp(22px,4vw,58px) 80px}
+.workspace-welcome{margin-bottom:var(--gap-wide)}
+.workspace-connect{margin:var(--gap-unit) 0 var(--gap-wide)}
+
+/* Metrics size to their content instead of forcing four per row, so the last
+   card never sits orphaned in a row of its own. */
+.metric-grid{
+  grid-template-columns:repeat(auto-fit,minmax(214px,1fr));
+  gap:var(--gap-tight);margin-bottom:var(--gap-tight)}
+.analytics-grid{margin-bottom:var(--gap-wide)}
+.overview-lower{gap:var(--gap-tight)}
+.overview-card{padding:var(--gap-wide)}
+.panel-heading{margin-bottom:var(--gap-wide);gap:var(--gap-wide)}
+.attention-queue{margin:var(--gap-unit) 0}
+.stock-grid,.orders-list{gap:var(--gap-tight)}
+.product-create{margin-bottom:var(--gap-unit);padding:var(--gap-unit) 18px}
+
+/* The inbox is where a seller spends the day: give the reading column the room
+   and let the thread list stay a scannable index. */
+.inbox-layout{grid-template-columns:minmax(260px,.62fr) minmax(420px,1.6fr);min-height:560px}
+.chat-log{min-height:430px;max-height:620px;padding:var(--gap-wide);gap:var(--gap-tight)}
+.thread-list{max-height:620px}
+
+/* A heading and its panel belong to each other; the hairline says so. */
+.panel-heading{border-bottom:1px solid var(--line);padding-bottom:var(--gap-unit)}
+
+/* ============================================================================
+   Motion
+   ----------------------------------------------------------------------------
+   Four moments, each earning its place: a channel that is listening breathes,
+   a figure that just arrived counts up, a message that just landed slides in
+   from its own side, and a list that is still loading shows its own shape
+   instead of a blank panel. Nothing fades in merely because it exists, and
+   every rule here is switched off for a reader who asked for less motion.
+   ========================================================================== */
+
+@keyframes sp-breathe{
+  0%{box-shadow:0 0 0 0 rgba(125,150,55,.45)}
+  70%{box-shadow:0 0 0 7px rgba(125,150,55,0)}
+  100%{box-shadow:0 0 0 0 rgba(125,150,55,0)}}
+@keyframes sp-arrive-left{from{opacity:0;transform:translate3d(-10px,4px,0)}to{opacity:1;transform:none}}
+@keyframes sp-arrive-right{from{opacity:0;transform:translate3d(10px,4px,0)}to{opacity:1;transform:none}}
+@keyframes sp-sweep{from{background-position:-320px 0}to{background-position:320px 0}}
+
+/* A listening channel. The pulse is the only thing on the page that moves on
+   its own, which is what makes it mean "live". */
+.live-dot,.integration-dot.ready,.crumb-dot{animation:sp-breathe 2.6s ease-out infinite}
+.badge-bot-active:before{
+  content:"";display:inline-block;width:6px;height:6px;border-radius:50%;
+  background:currentColor;margin-right:6px;vertical-align:1px;
+  animation:sp-breathe 2.6s ease-out infinite}
+
+/* A message that just arrived enters from the side it belongs to. Messages
+   already in the log do not re-animate when you scroll or reopen the thread. */
+.chat-message.is-new.customer{animation:sp-arrive-left .28s ease-out}
+.chat-message.is-new.agent,.chat-message.is-new.seller{animation:sp-arrive-right .28s ease-out}
+
+/* A figure that changed counts to its new value, so a number moving is a thing
+   that happened rather than a thing that was always there. */
+.metric-card>b{font-variant-numeric:tabular-nums}
+
+/* While a list loads, it shows its own shape. An empty panel reads as "nothing
+   here"; a skeleton reads as "not yet". */
+.skeleton-row{
+  border:1px solid var(--line);background:#fff;padding:14px;display:flex;
+  align-items:center;gap:12px;min-height:62px}
+.skeleton-line{
+  height:11px;border-radius:2px;flex:1;
+  background:linear-gradient(90deg,#edeee8 0%,#f7f8f3 50%,#edeee8 100%);
+  background-size:320px 100%;animation:sp-sweep 1.15s linear infinite}
+.skeleton-mark{
+  width:36px;height:36px;flex:none;border-radius:2px;
+  background:linear-gradient(90deg,#edeee8 0%,#f7f8f3 50%,#edeee8 100%);
+  background-size:320px 100%;animation:sp-sweep 1.15s linear infinite}
+.skeleton-stack{display:grid;gap:8px;flex:1}
+.skeleton-stack .skeleton-line:last-child{max-width:55%}
+.thread-list .skeleton-row{border:0;border-bottom:1px solid #f0f0ec}
+
+@media(prefers-reduced-motion:reduce){
+  .live-dot,.integration-dot.ready,.crumb-dot,.badge-bot-active:before,
+  .chat-message.is-new.customer,.chat-message.is-new.agent,
+  .chat-message.is-new.seller,.skeleton-line,.skeleton-mark{animation:none}
+  .skeleton-line,.skeleton-mark{background:#edeee8}
+}
+
+/* Metric rows break at counts that divide evenly, so no tile is ever left
+   stranded on a row of its own: four operations tiles go 4 / 2 / 1, and the
+   five performance tiles go 5 / 3+2 / 2. auto-fit cannot promise that. */
+.metric-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.analytics-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1340px){.analytics-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1060px){
+  .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:540px){
+  .metric-grid,.analytics-grid{grid-template-columns:1fr}
+}
+
+/* An order's who and where is the part a seller actually acts on; it was set
+   at 8px, smaller than the status it sat under. */
+.order-main{gap:14px}
+.order-main p{font-size:var(--ws-small);line-height:1.6;margin:4px 0 0;color:#6c6e65}
+.order-main p:first-of-type{color:#3a3c35}
+.order-product-mark{height:40px;width:40px;font-size:16px}
+.fulfillment-fields{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:14px}
+.fulfillment-fields label{display:grid;gap:6px;font-size:12px;color:#5c5e55}
+.fulfillment-fields input{
+  width:88px;border:1px solid var(--line);background:#fcfcfa;padding:9px 10px;
+  font-size:var(--ws-small);min-height:40px}
+.order-main a{
+  display:inline-block;margin-top:10px;font-size:13px;color:#566828;
+  text-decoration:underline;text-underline-offset:3px}
+
+/* Channel avatars came in at full saturation - a bright web blue and a magenta
+   that belong to no part of this palette. Same four identities, drawn from the
+   project's own pigments so the inbox reads as one surface. */
+.thread-avatar.channel-telegram{background:var(--tide-skin);color:var(--tide-face)}
+.thread-avatar.channel-whatsapp{background:var(--signal-skin);color:var(--signal-face)}
+.thread-avatar.channel-instagram{background:var(--calm-skin);color:var(--calm-face)}
+.thread-avatar.channel-website{background:var(--stone-skin);color:var(--stone-face)}
+.thread-avatar{border:1px solid transparent}
+.thread-avatar.channel-telegram{border-color:var(--tide-edge)}
+.thread-avatar.channel-whatsapp{border-color:var(--signal-edge)}
+.thread-avatar.channel-instagram{border-color:var(--calm-edge)}
+.thread-avatar.channel-website{border-color:var(--stone-edge)}
+
+/* A thread waiting on a person is marked on its edge, not by a tint alone -
+   the tint was so faint it read as a rendering artefact. */
+.thread-button.needs-attention{
+  background:#fdf8f3;box-shadow:inset 3px 0 0 var(--warm-face)}
+.thread-button.needs-attention:hover{background:#faf1e8}
+.thread-button.active.needs-attention{box-shadow:inset 3px 0 0 var(--warm-face)}
+.attention-dot{background:var(--warm-face)}
+
+/* --- Attention assignee --------------------------------------------------- */
+.attention-item>span.attention-assignee{font-size:var(--ws-small)}
+
+/* ============================================================================
+   Billing and analytics, brought into the system
+   ----------------------------------------------------------------------------
+   These panels arrived with a second palette - sky blue, mint, amber and red
+   from a component kit, on 4 and 12px radii - so the same subscription read as
+   one product in the sidebar and another in the card. Same states, same five
+   pigments, same 3px corner as everything else.
+   ========================================================================== */
+
+.status-pill{
+  font:700 11.5px var(--mono);letter-spacing:.05em;padding:5px 11px;
+  border-radius:3px;border:1px solid}
+.status-pill.trialing{background:var(--calm-skin);color:var(--calm-face);border-color:var(--calm-edge)}
+.status-pill.active{background:var(--signal-skin);color:var(--signal-face);border-color:var(--signal-edge)}
+.status-pill.past_due{background:var(--warm-skin);color:var(--warm-face);border-color:var(--warm-edge)}
+.status-pill.halted,.status-pill.expired{background:var(--alert-skin);color:var(--alert-face);border-color:var(--alert-edge)}
+.status-pill.cancelled{background:var(--stone-skin);color:var(--stone-face);border-color:var(--stone-edge)}
+
+.billing-card{padding:var(--gap-wide)}
+.billing-cycle-text{font-size:var(--ws-small);line-height:1.6;margin-top:var(--gap-tight)}
+.billing-plan-name{font-size:var(--ws-strong)}
+.billing-plan-price{font-size:var(--ws-strong)}
+.meter-card{border-radius:3px;padding:var(--gap-unit);background:#fafaf8}
+.meter-header{font-size:var(--ws-small);margin-bottom:var(--gap-tight)}
+.meter-bar{height:10px;border-radius:3px;background:var(--stone-skin);border:1px solid var(--stone-edge)}
+.meter-fill{border-radius:2px;background:#7f9c45;transition:width .5s cubic-bezier(.22,.61,.36,1)}
+.meter-fill.warning{background:#b98a4e}
+.meter-fill.danger{background:#b06a52}
+
+.analytics-card{padding:var(--gap-wide)}
+.ch-badge{font-size:11.5px}
+.product-rank-badge{width:28px;height:28px;font-size:12px;background:var(--signal-skin);color:var(--signal-face)}
+.analytics-card small,.analytics-card p{font-size:var(--ws-small);line-height:1.6}
+.analytics-card b{font-size:var(--ws-body)}
+
+/* The content studio's phone mock-up keeps its small type - that scale is what
+   makes it read as a post rather than as the page - but the draft caption is
+   something the seller has to read and approve, so it gets a reading size. */
+#social-copy{font-size:var(--ws-small);line-height:1.65;padding:0 15px;min-height:52px}
+.social-post-meta{font-size:12px;padding:12px 15px 0}
+.social-post-meta span{font-size:11px}
+.social-actions{font-size:15px;padding:0 15px 14px}
+.caption-drafts{display:grid;gap:var(--gap-tight);margin-top:var(--gap-unit)}
+
+/* Escalations are the one place a seller must act, so they carry the warm tone
+   the rest of the workspace uses for "waiting on a person" - not a stock amber
+   that appears nowhere else. */
+.escalation-row-head{font-size:var(--ws-small)}
+.escalation-bar-bg{height:7px;background:var(--warm-skin);border:1px solid var(--warm-edge);border-radius:3px}
+.escalation-bar-fill{background:#a9714a;border-radius:2px;transition:width .5s cubic-bezier(.22,.61,.36,1)}
+.funnel-bar-bg{border-radius:3px}
+.funnel-bar-fill{transition:width .5s cubic-bezier(.22,.61,.36,1)}
+
+/* The last stragglers below the micro floor: counts and tags inside analytics
+   and billing cards. Named one by one rather than swept with a blanket rule -
+   a blanket rule here would have pushed badges up to their parent's size. */
+.analytics-card .ch-badge,.analytics-card .product-rank-badge,
+.escalation-row-head span,.funnel-row-head span,
+.billing-card li,.billing-card .meter-header span{font-size:var(--ws-micro)}

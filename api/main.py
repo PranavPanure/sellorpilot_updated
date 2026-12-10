@@ -342,6 +342,26 @@ def llm_status(_seller: None = Depends(require_seller_access)) -> dict:
             "gemini_configured": bool(settings.GEMINI_API_KEY)}
 
 
+class DevNoCacheStaticFiles(StaticFiles):
+    """Serve the workspace without browser caching while developing.
+
+    A cached stylesheet makes an edit look like it never happened: the browser
+    keeps the old file and the workspace renders as it did before. Production
+    keeps normal caching, where versioned asset links handle the invalidation.
+    """
+
+    def is_not_modified(self, response_headers, request_headers) -> bool:
+        if settings.APP_ENV != "production":
+            return False
+        return super().is_not_modified(response_headers, request_headers)
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        if settings.APP_ENV != "production":
+            response.headers["Cache-Control"] = "no-store, must-revalidate"
+        return response
+
+
 web_dir = Path(__file__).resolve().parent.parent / "web"
 if web_dir.exists():
-    app.mount("/", StaticFiles(directory=web_dir, html=True), name="storefront")
+    app.mount("/", DevNoCacheStaticFiles(directory=web_dir, html=True), name="storefront")

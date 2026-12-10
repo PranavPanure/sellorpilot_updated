@@ -418,6 +418,13 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
 
         try:
             if name and phone and address and pin:
+                # Flush this session's own writes - the customer's message, and the
+                # conversation row on a first contact - before the order is placed.
+                # InventoryService reserves stock through a session of its own, and that
+                # second connection cannot take SQLite's write lock while this one holds
+                # it: the reservation sat out the busy timeout and failed with "database
+                # is locked", which lost the order at the last step of a live checkout.
+                db.commit()
                 order_dict = place_order_record(
                     db, request.app.state.inventory_service,
                     customer_id=msg.customer_id,
@@ -493,11 +500,33 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
             else:
                 detail, status_code = exc.detail, exc.status_code
             detail = detail.get("message", str(detail)) if isinstance(detail, dict) else str(detail)
-            result = result.model_copy(update={
-                "intent": Intent.order_request if status_code in (422, 502) else Intent.stock_query,
-                "order_id": None,
-                "response_text": (f"I found the requested item for your order. Please use your store's secure checkout to provide your delivery address and complete the purchase.{(' ' + tenant_setting('STORE_CHECKOUT_URL')) if tenant_setting('STORE_CHECKOUT_URL') else ' I can ask the store team to help you with checkout.'}" if status_code in (422, 502) else detail),
-            })
+            checkout_url = tenant_setting("STORE_CHECKOUT_URL")
+            if status_code in (422, 502) and not checkout_url:
+                # Nothing to point the customer at: a store with no hosted checkout used
+                # to be told to "use your store's secure checkout", which does not exist.
+                # Collect the delivery details here instead - the flow the chat already
+                # has - rather than ending the conversation on a dead link.
+                updated_state["pending_question"] = "checkout_name"
+                updated_state["checkout_step"] = "need_name"
+                result = result.model_copy(update={
+                    "intent": Intent.order_request,
+                    "order_id": None,
+                    "response_text": (
+                        "Happy to place that order for you! I'll take your delivery address "
+                        "here, step by step. What is your full name?"
+                    ),
+                    "conversation_state": updated_state,
+                })
+            else:
+                result = result.model_copy(update={
+                    "intent": Intent.order_request if status_code in (422, 502) else Intent.stock_query,
+                    "order_id": None,
+                    "response_text": (
+                        f"I found the requested item for your order. Please use your store's secure checkout "
+                        f"to provide your delivery address and complete the purchase. {checkout_url}"
+                        if status_code in (422, 502) else detail
+                    ),
+                })
 
     # 5. Store Outgoing Agent Response
     agent_msg_record = MessageORM(

@@ -49,6 +49,38 @@ When a customer taps this link:
 - Tapping **Confirm order** advances to the checkout flow to collect delivery details.
 - Tapping **Talk to a person** escalates the conversation immediately and alerts the seller.
 
+### The customer menu
+
+Customers do not have to type. The bot carries the two menus Telegram users expect.
+
+**The ☰ command menu**, registered with `setMyCommands` when the bot is connected (and
+again when the polling worker starts, for bots configured by token alone):
+
+| Command | Opens |
+| --- | --- |
+| `/start`, `/menu` | Main menu |
+| `/catalog` | Browse products |
+| `/stock` | Check what is in stock |
+| `/orders` | Track my order |
+| `/support` | Talk to a person |
+| `/help` | How to use the bot |
+
+If a bot was connected before the menu existed, publish it without reconnecting:
+
+```bash
+curl -X POST "https://your-domain.com/channels/telegram/commands/refresh" \
+  -H "Authorization: Bearer <your_seller_token>" \
+  -H "X-Tenant-ID: <your_store_id>"
+```
+
+**Inline menu screens.** `/start` now opens the main menu: Browse products, Check stock,
+Track my order, Talk to a person, Help. Every screen is built from the tenant's own
+catalog, inventory and orders, so the bot can only offer what the seller actually sells,
+and every screen carries a way back. Tapping a piece shows its price, material, stock
+level and sizes with an **Order this** button; a sold-out piece offers to ask about
+restocking instead. Typed commands and tapped buttons run the same code, so `/stock` and
+the Check stock button land on the same screen - neither calls the language model.
+
 ### Step 5: Shared seller inbox takeover
 - Escalated conversations appear instantly in the SellerPilot Attention Queue with SLA timers.
 - The seller can toggle **Take Over** to pause automated bot replies, add internal notes, and write replies.
@@ -118,6 +150,16 @@ transport, so behaviour is identical whichever one is active.
   replay neither stores the message twice nor sends a second reply.
 - **A failing update does not wedge the loop.** The offset advances past an update that
   raises, the failure is logged, and deduplication keeps any later replay idempotent.
+- **A slow turn shows "typing...".** `_typing_while_working` refreshes Telegram's
+  typing indicator every four seconds (for at most a minute) while a reply is being
+  worked out, because the indicator expires after about five seconds and a silent
+  thirty-second turn reads as a dead bot - customers re-tap the same button. It runs
+  on a daemon thread, never raises, and is switched off in tests with
+  `TELEGRAM_TYPING_INDICATOR=false`.
+- **The model call is capped.** `GEMINI_TIMEOUT_SECONDS` (8) and `GEMINI_MAX_ATTEMPTS`
+  (2) bound how long a customer waits on Gemini. A throttled model answering HTTP 503
+  used to occupy the SDK's default retry ladder for about thirty-five seconds before
+  the agent's deterministic routing could answer at all.
 - **`USE_MOCKS` does not gate this path.** That flag selects deterministic LLM and
   inventory stand-ins; it says nothing about channel transport. Polling is gated by
   `TELEGRAM_POLLING_ENABLED` alone, which is off by default, so the test suite and

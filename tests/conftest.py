@@ -9,6 +9,7 @@ from core.config import settings
 # Production configuration remains the application's default outside pytest.
 settings.APP_ENV = "development"
 settings.USE_MOCKS = True
+settings.TELEGRAM_TYPING_INDICATOR = False
 
 # Blank provider credentials so no test run can bind a live client and bill real calls.
 # Agents build their own clients at construction time and read these settings directly,

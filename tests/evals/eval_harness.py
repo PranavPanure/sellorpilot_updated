@@ -410,7 +410,7 @@ This report evaluates the **SellerPilot Commerce Agent** against labelled multi-
 ## 4. Replay & Nightly Live Execution
 
 - **Offline Replay (CI)**:
-  Runs deterministic evaluations against recorded Claude decisions in [`tests/evals/recorded_responses.json`](file:///d:/selllerpilotupdated/SellerPilot-main/tests/evals/recorded_responses.json):
+  Runs deterministic evaluations against recorded Claude decisions in [`tests/evals/recorded_responses.json`](../tests/evals/recorded_responses.json):
   ```bash
   python -m pytest tests/evals/test_eval_harness.py -k "not live"
   ```

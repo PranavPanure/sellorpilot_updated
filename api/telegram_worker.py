@@ -196,6 +196,20 @@ async def poll_once(
     return next_offset
 
 
+def _register_command_menu(tenant_id: str) -> None:
+    """Register the bot's ☰ command menu; never let it stop the worker from starting."""
+    try:
+        from api.telegram_menu import BOT_COMMANDS
+        from core.channels import get_channel
+        from db.base import SessionLocal
+
+        with SessionLocal() as db:
+            with activate_tenant(db, tenant_id):
+                get_channel("telegram").set_my_commands(BOT_COMMANDS)
+    except Exception as exc:
+        logger.warning("Could not publish the Telegram command menu: %s", _redact_token(exc))
+
+
 async def telegram_polling_worker(app: Any) -> None:
     """Background loop that ingests Telegram updates by long polling.
 
@@ -211,6 +225,10 @@ async def telegram_polling_worker(app: Any) -> None:
             tenant_id,
         )
         return
+
+    # Publish the command menu for bots that were configured by token rather than
+    # through the connect endpoint, so the menu button is populated either way.
+    await asyncio.to_thread(_register_command_menu, tenant_id)
 
     logger.info("Telegram polling worker started for tenant %s.", tenant_id)
     offset: int | None = None

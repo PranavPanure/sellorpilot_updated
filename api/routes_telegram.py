@@ -15,8 +15,11 @@ import hashlib
 import json
 import logging
 import secrets
+import threading
+import time
+from contextlib import contextmanager
 from secrets import token_hex
-from typing import Any
+from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -25,6 +28,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from api.routes_chat import process_incoming_message
+from api.telegram_menu import (
+    BOT_COMMANDS,
+    MENU_PREFIXES,
+    build_menu_screen,
+    main_menu_buttons,
+    main_menu_text,
+    resolve_command,
+)
 from core.channels import TelegramProviderError, get_channel
 from core.config import settings
 from core.notifications import notify_new_escalation
@@ -119,10 +130,14 @@ def connect_telegram_bot(
         tenant.encrypted_settings = encrypt_tenant_settings(values)
         db.commit()
 
+        # Publish the ☰ command menu so customers can tap instead of typing.
+        menu_registered = bool(_get_telegram_channel().set_my_commands(BOT_COMMANDS).get("ok"))
+
         logger.info("Telegram bot @%s connected for tenant %s (webhook: %s)", bot_username, tenant.id, webhook_url)
 
         return {
             "status": "connected",
+            "command_menu_registered": menu_registered,
             "bot_username": bot_username,
             "bot_id": bot_id,
             "bot_name": bot_name,
@@ -155,6 +170,32 @@ def get_telegram_status(
             "webhook_url": webhook_url,
             "supports_buttons": True,
         }
+
+
+@router.post("/channels/telegram/commands/refresh")
+def refresh_telegram_command_menu(
+    seller: dict[str, Any] = Depends(require_owner_access),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Re-publish the bot's command menu for an already-connected bot.
+
+    Connecting a bot registers the menu, so this exists for bots connected before the
+    menu did - and for re-publishing after the command list changes.
+    """
+    tenant_id = str(seller["tenant_id"])
+
+    with activate_tenant(db, tenant_id):
+        tenant = db.query(TenantORM).filter_by(id=tenant_id).first()
+        if not tenant:
+            raise HTTPException(status_code=404, detail="Tenant not found.")
+        if not tenant_setting("TELEGRAM_BOT_TOKEN"):
+            raise HTTPException(status_code=400, detail="No Telegram bot is connected for this store.")
+
+        result = _get_telegram_channel().set_my_commands(BOT_COMMANDS)
+        if not result.get("ok"):
+            raise HTTPException(status_code=502, detail="Telegram rejected the command menu update.")
+
+        return {"status": "updated", "commands": [c["command"] for c in BOT_COMMANDS]}
 
 
 @router.delete("/channels/telegram/disconnect")
@@ -251,6 +292,10 @@ def handle_telegram_callback(
             updated_at=utcnow(),
         )
         db.add(conv)
+        # The message rows below need conv.id. Screens that query the catalog used to
+        # autoflush it into existence; one that does not (help, hand to a person) hit a
+        # NOT NULL violation on the very first button a new customer pressed.
+        db.flush()
     if conv.bot_paused and data != "escalate_human":
         reply_text = "Our automated assistant is temporarily paused. Our team will assist you shortly."
         channel.send_text(chat_id, reply_text)
@@ -325,6 +370,11 @@ def handle_telegram_callback(
                 {"text": "Talk to a person", "callback_data": "escalate_human"},
             ]
     elif data == "escalate_human":
+        for stale_key in (
+            "pending_question", "checkout_step", "checkout_name", "checkout_phone",
+            "checkout_address", "checkout_pin", "checkout_retries", "checkout_retry_step",
+        ):
+            state.pop(stale_key, None)
         conv.escalated_at = utcnow()
         conv.escalation_reason = "Customer requested human supervisor via Telegram button"
         notify_new_escalation(
@@ -335,6 +385,12 @@ def handle_telegram_callback(
         )
         reply_text = "I've flagged this conversation for our team. A person will reply to you here shortly."
         buttons = []
+    elif data.startswith(MENU_PREFIXES):
+        reply_text, buttons = build_menu_screen(
+            data, db, state,
+            store_name=tenant_setting("STORE_NAME") or "our store",
+            customer_hash=customer_hash,
+        )
     else:
         reply_text = f"Option '{data}' recorded. How else can I help?"
         buttons = []
@@ -375,6 +431,130 @@ def handle_telegram_callback(
         logger.warning("Failed to send Telegram callback response: %s", exc)
 
     return {"ok": True, "callback_handled": True, "reply": reply_text}
+
+
+TYPING_REFRESH_SECONDS = 4.0
+TYPING_MAX_SECONDS = 60.0
+
+
+@contextmanager
+def _typing_while_working(channel: Any, chat_id: str) -> Iterator[None]:
+    """Keep "typing..." showing in the chat for as long as the turn takes.
+
+    A slow turn - a throttled model, a retry - used to look like a bot that had
+    stopped answering, and customers tapped the same button again. Telegram drops the
+    indicator after about five seconds, so a worker thread refreshes it until the
+    reply is ready. It never raises and never blocks the reply.
+    """
+    if not settings.TELEGRAM_TYPING_INDICATOR:
+        yield
+        return
+
+    stop = threading.Event()
+
+    def _keep_typing() -> None:
+        deadline = time.monotonic() + TYPING_MAX_SECONDS
+        while not stop.is_set() and time.monotonic() < deadline:
+            channel.send_typing(chat_id)
+            stop.wait(TYPING_REFRESH_SECONDS)
+
+    worker = threading.Thread(target=_keep_typing, name="telegram-typing", daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=1.0)
+
+
+def _serve_menu_command(
+    data: str,
+    text: str,
+    chat_id: str,
+    msg_id: str,
+    tenant_id: str,
+    db: Session,
+    channel: Any,
+) -> dict[str, Any]:
+    """Answer a typed command (/catalog, /stock, "menu", ...) with a menu screen.
+
+    Typed commands and tapped buttons must land on the same screens, so both go
+    through build_menu_screen rather than through the language model.
+    """
+    customer_hash = customer_lookup_hash(chat_id, tenant_id)
+    conv = db.query(ConversationORM).filter_by(
+        tenant_id=tenant_id,
+        customer_id_hash=customer_hash,
+        channel="telegram",
+    ).first()
+    if not conv:
+        conv = ConversationORM(
+            tenant_id=tenant_id,
+            customer_id=chat_id,
+            channel="telegram",
+            state={},
+            created_at=utcnow(),
+            updated_at=utcnow(),
+        )
+        db.add(conv)
+        db.flush()
+
+    if conv.bot_paused:
+        paused = "Our automated assistant is temporarily paused. Our team will assist you shortly."
+        try:
+            channel.send_text(chat_id, paused)
+        except TelegramProviderError as exc:
+            logger.warning("Could not send Telegram pause notice: %s", exc)
+        return {"ok": True, "bot_paused": True}
+
+    state = dict(conv.state) if conv.state else {}
+    buttons: list[dict[str, str]] = []
+
+    if data == "escalate_human":
+        for stale_key in (
+            "pending_question", "checkout_step", "checkout_name", "checkout_phone",
+            "checkout_address", "checkout_pin", "checkout_retries", "checkout_retry_step",
+        ):
+            state.pop(stale_key, None)
+        conv.escalated_at = utcnow()
+        conv.escalation_reason = "Customer asked for a person from the Telegram menu"
+        notify_new_escalation(
+            conversation_id=conv.id,
+            customer_id=chat_id,
+            channel="telegram",
+            reason=conv.escalation_reason,
+        )
+        reply_text = "I've flagged this conversation for our team. A person will reply to you here shortly."
+    else:
+        reply_text, buttons = build_menu_screen(
+            data, db, state,
+            store_name=tenant_setting("STORE_NAME") or "our store",
+            customer_hash=customer_hash,
+        )
+
+    conv.state = state
+    conv.updated_at = utcnow()
+    conv.last_customer_message_at = utcnow()
+
+    cmd_hash = hashlib.sha256(f"{tenant_id}|telegram|{chat_id}|{msg_id}".encode()).hexdigest()[:24]
+    db.add_all([
+        MessageORM(conversation_id=conv.id, message_id=f"msg-tg-{cmd_hash}", sender="customer",
+                   text=text, timestamp=utcnow()),
+        MessageORM(conversation_id=conv.id, message_id=f"reply-tg-{token_hex(8)}", sender="agent",
+                   text=reply_text, timestamp=utcnow(), confidence=1.0, delivery_status="sent",
+                   escalated=data == "escalate_human"),
+    ])
+    db.commit()
+
+    try:
+        if buttons:
+            channel.send_buttons(chat_id, reply_text, buttons)
+        else:
+            channel.send_text(chat_id, reply_text)
+    except TelegramProviderError as exc:
+        logger.warning("Could not deliver Telegram menu screen: %s", exc)
+
+    return {"ok": True, "menu_screen": data}
 
 
 def process_telegram_update(
@@ -455,6 +635,16 @@ def process_telegram_update(
 
         state = dict(conv.state) if conv.state else {}
 
+        # /start is the customer restarting the conversation. Any half-finished
+        # checkout has to go with it: leaving the collected fields in place made the
+        # bot answer every later message with the next checkout prompt, whatever the
+        # customer actually typed.
+        for stale_key in (
+            "pending_question", "checkout_step", "checkout_name", "checkout_phone",
+            "checkout_address", "checkout_pin", "checkout_retries", "checkout_retry_step",
+        ):
+            state.pop(stale_key, None)
+
         if payload_sku:
             product = db.query(ProductORM).filter(
                 ProductORM.is_active.is_(True),
@@ -512,15 +702,13 @@ def process_telegram_update(
 
                 return {"ok": True, "started_product": product.id}
 
-        # Plain /start without deep link
+        # Plain /start without deep link: open the main menu.
         reply_text = (
             f"Welcome to {tenant.name}! 👋\n\n"
-            "I can help you browse products, check sizes, and place orders directly in chat. "
-            "What are you looking for today?"
+            f"{main_menu_text(tenant.name)}"
         )
-        buttons = [
-            {"text": "Talk to a person", "callback_data": "escalate_human"},
-        ]
+        buttons = main_menu_buttons()
+        conv.state = state
         conv.last_customer_message_at = utcnow()
         conv.updated_at = utcnow()
         plain_start_hash = hashlib.sha256(f"{tenant_id}|telegram|{chat_id}|{msg_id}".encode()).hexdigest()[:24]
@@ -537,7 +725,12 @@ def process_telegram_update(
 
         return {"ok": True, "started": True}
 
-    # 9. Standard incoming text message: process through orchestrator
+    # 9. Typed menu commands (/catalog, /stock, "menu", ...) skip the language model
+    menu_target = resolve_command(text)
+    if menu_target:
+        return _serve_menu_command(menu_target, text, chat_id, msg_id, tenant_id, db, channel)
+
+    # 10. Standard incoming text message: process through orchestrator
     inbound = IncomingMessage(
         message_id=f"tg-{msg_id}",
         customer_id=chat_id,
@@ -547,7 +740,26 @@ def process_telegram_update(
         timestamp=utcnow(),
     )
 
-    result = process_incoming_message(inbound, request, db)
+    try:
+        with _typing_while_working(channel, chat_id):
+            result = process_incoming_message(inbound, request, db)
+    except Exception:
+        # A failure here means the turn was rolled back: no reply row, and the
+        # conversation still holds whatever state it had. Saying nothing left the
+        # customer waiting mid-checkout and looked like the bot had ignored them, so
+        # tell them plainly and invite them to resend the same answer.
+        db.rollback()
+        logger.exception("Could not process Telegram message for tenant %s.", tenant_id)
+        try:
+            channel.send_text(
+                chat_id,
+                "Sorry - something went wrong on our side and I couldn't save that. "
+                "Please send it once more, and I'll pick up where we left off.",
+            )
+        except TelegramProviderError as exc:
+            logger.warning("Could not deliver Telegram failure notice: %s", exc)
+        return {"ok": True, "status": "processing_failed"}
+
     if result.get("reply_message_id"):
         reply_record = db.query(MessageORM).filter_by(message_id=result["reply_message_id"]).first()
         if reply_record and reply_record.text:

@@ -78,6 +78,41 @@ ORDER_STATUS_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# Words that can sit inside a product question without naming a product.
+GENERIC_QUERY_WORDS = {
+    "you", "your", "yours", "there", "here", "they", "them", "this", "that",
+    "these", "those", "its", "it", "one", "ones", "thing", "things", "something",
+    "anything", "stuff", "stock", "available", "availability", "still", "please",
+    "kindly", "today", "now", "online", "store", "shop", "studio", "catalog",
+    "catalogue", "collection", "range", "and", "the", "for", "with", "any",
+    "some", "more", "left", "size", "sizes", "colour", "color", "colours",
+    "colors", "price", "cost", "delivery", "shipping",
+}
+
+# A message that is nothing but a greeting. Answering one with a pitch for whichever
+# product happened to be active reads as a non-sequitur, so these are handled apart.
+GREETING_PATTERN = re.compile(
+    r"^\s*(?:hi|hii+|hey|hello+|yo|hola|namaste|namaskar|salaam|good\s+(?:morning|afternoon|evening)|"
+    r"gm|ge|hi\s+there|hello\s+there|hey\s+there)[\s!.,]*$",
+    re.IGNORECASE,
+)
+
+# Anything a customer says to get out of the step-by-step checkout. Matched as a
+# pattern rather than an exact phrase: a trapped customer types "no i wont" or
+# "lets start over", not the single word the flow used to require.
+CHECKOUT_EXIT_PATTERN = re.compile(
+    r"^\s*/(?:start|cancel|stop|reset|menu)\b"
+    r"|^\s*(?:no|nope|nahi|nahin|cancel|stop|exit|quit)\b"
+    r"|\b(?:cancel(?:\s+(?:order|checkout|this))?|never\s*mind|nevermind|forget\s+it|"
+    r"leave\s+it|not\s+now|no\s+thanks|start\s+over|start\s+again|restart|"
+    r"rehne\s+do|chhodo|cancel\s+kar)\b",
+    re.IGNORECASE,
+)
+
+# How many unusable replies one checkout step accepts before the flow lets go of the
+# conversation. Without a ceiling the bot repeats the same prompt forever.
+MAX_CHECKOUT_RETRIES = 3
+
 HUMAN_PATTERN = re.compile(
     r"\b(human|person|representative|supervisor|support\s+team|customer\s+care|"
     r"talk\s+to\s+(?:a\s+)?(?:human|person|someone|agent)|speak\s+to\s+(?:a\s+)?(?:human|person|someone|agent))\b",
@@ -123,6 +158,38 @@ TYPO_MAP = {
     "stocck": "stock",
     "stck": "stock",
     "avilable": "available",
+}
+
+
+# Jewellery category nouns (and their synonyms) mapped to the singular word used
+# when telling a customer that the catalog carries nothing of that kind.
+CATEGORY_NOUNS = {
+    "ring": "ring", "rings": "ring", "band": "ring", "bands": "ring",
+    "solitaire": "ring", "solitaires": "ring", "signet": "ring",
+    "necklace": "necklace", "necklaces": "necklace", "choker": "necklace",
+    "chokers": "necklace", "pendant": "necklace", "pendants": "necklace",
+    "chain": "necklace", "chains": "necklace", "collar": "necklace",
+    "earring": "earring", "earrings": "earring", "stud": "earring",
+    "studs": "earring", "jhumka": "earring", "jhumkas": "earring",
+    "bracelet": "bracelet", "bracelets": "bracelet", "bangle": "bracelet",
+    "bangles": "bracelet", "cuff": "bracelet", "cuffs": "bracelet",
+    "anklet": "anklet", "anklets": "anklet",
+}
+
+# Words that sit in front of a category noun without naming a material or gem,
+# so they must never be reported back as something the studio does not carry.
+QUALIFIER_STOPWORDS = {
+    "the", "any", "some", "this", "that", "these", "those", "your", "our",
+    "their", "his", "her", "its", "my", "mine", "one", "two", "three", "four",
+    "five", "ten", "more", "most", "many", "few", "other", "another", "same",
+    "new", "next", "last", "first", "second", "third", "each", "every", "all",
+    "and", "with", "for", "but", "about", "have", "has", "had", "want", "need",
+    "buy", "order", "like", "show", "see", "get", "got", "sold", "out",
+    "stock", "price", "cost", "size", "sizes", "color", "colour", "colors",
+    "colours", "piece", "pieces", "item", "items", "nice", "good", "best",
+    "cheap", "cheapest", "small", "medium", "large", "big", "little",
+    "beautiful", "pretty", "lovely", "perfect", "available", "handmade",
+    "handcrafted", "custom", "wedding", "gift", "gifting",
 }
 
 
@@ -331,6 +398,9 @@ class ConversationalCommerceAgent(CommerceService):
 
         # 7. Explicit request for human assistance
         if HUMAN_PATTERN.search(text_lower):
+            # Stop collecting order details: a customer waiting for a person should not
+            # keep being asked for a PIN code by the bot.
+            self._clear_checkout(state)
             return AgentAction(
                 agent="commerce",
                 intent=Intent.other,
@@ -344,22 +414,69 @@ class ConversationalCommerceAgent(CommerceService):
 
         return None
 
+    @staticmethod
+    def _clear_checkout(state: dict[str, Any]) -> None:
+        """Drop every half-collected checkout field so the flow cannot resume by accident."""
+        for key in (
+            "pending_question", "checkout_step", "checkout_name", "checkout_phone",
+            "checkout_address", "checkout_pin", "checkout_retries", "checkout_retry_step",
+        ):
+            state[key] = None
+
+    def _checkout_retry(
+        self, state: dict[str, Any], step: str, prompt: str, product_id: str | None
+    ) -> AgentAction:
+        """Re-ask for one checkout field, and give up on the flow rather than loop forever.
+
+        A customer who cannot answer a step - because they changed their mind, or because
+        they are asking about something else entirely - used to receive the same prompt on
+        every message with no way out. The second attempt names the way out, and the last
+        one hands the conversation to a person.
+        """
+        retries = int(state.get("checkout_retries") or 0)
+        retries = retries + 1 if state.get("checkout_retry_step") == step else 1
+        state["checkout_retries"] = retries
+        state["checkout_retry_step"] = step
+
+        if retries >= MAX_CHECKOUT_RETRIES:
+            self._clear_checkout(state)
+            return AgentAction(
+                agent="commerce",
+                intent=Intent.other,
+                product_id=product_id,
+                response_text=(
+                    "I'm having trouble capturing those order details, so I've stopped the checkout "
+                    "and flagged this for our team - someone will help you finish the order here. "
+                    "In the meantime, tell me what you'd like to see and I'll help you browse."
+                ),
+                escalate=True,
+                escalation_reason=f"Customer gave {retries} unusable replies at checkout step '{step}'.",
+                confidence=0.95,
+                conversation_state=state,
+            )
+
+        if retries > 1:
+            prompt = f"{prompt} If you'd rather not continue, reply 'cancel' and we can pick this up later."
+
+        return AgentAction(
+            agent="commerce",
+            intent=Intent.order_request,
+            product_id=product_id,
+            response_text=prompt,
+            confidence=0.95,
+            conversation_state=state,
+        )
+
     def _handle_checkout_step(
         self, msg: IncomingMessage, inventory: InventoryService, state: dict[str, Any]
     ) -> AgentAction | None:
         """Step-by-step chat purchase flow: collect name, phone, address, and PIN."""
         text = msg.text.strip()
-        text_lower = text.lower()
         pending = state.get("pending_question")
 
         # Cancellation / exit check at any checkout step
-        if text_lower in {"cancel", "no", "stop", "nevermind", "exit", "nahi", "cancel order"}:
-            state["pending_question"] = None
-            state["checkout_step"] = None
-            state["checkout_name"] = None
-            state["checkout_phone"] = None
-            state["checkout_address"] = None
-            state["checkout_pin"] = None
+        if CHECKOUT_EXIT_PATTERN.search(text):
+            self._clear_checkout(state)
             return AgentAction(
                 agent="commerce",
                 intent=Intent.decline,
@@ -375,15 +492,12 @@ class ConversationalCommerceAgent(CommerceService):
         # Step 1: Collect Name
         if pending in {"checkout_name", "need_name"} or state.get("checkout_step") == "need_name":
             if len(text) < 2 or not any(c.isalpha() for c in text) or len(text) > 128:
-                return AgentAction(
-                    agent="commerce",
-                    intent=Intent.order_request,
-                    product_id=product_id,
-                    response_text="Please provide your full name for the order delivery (e.g. Priya Sharma).",
-                    confidence=0.95,
-                    conversation_state=state,
+                return self._checkout_retry(
+                    state, "need_name", product_id=product_id,
+                    prompt="Please provide your full name for the order delivery (e.g. Priya Sharma).",
                 )
             state["checkout_name"] = text
+            state["checkout_retries"] = 0
             state["pending_question"] = "checkout_phone"
             state["checkout_step"] = "need_phone"
             return AgentAction(
@@ -403,15 +517,12 @@ class ConversationalCommerceAgent(CommerceService):
             elif digits.startswith("0") and len(digits) == 11:
                 digits = digits[1:]
             if len(digits) != 10 or digits[0] not in "6789":
-                return AgentAction(
-                    agent="commerce",
-                    intent=Intent.order_request,
-                    product_id=product_id,
-                    response_text="Please share a valid 10-digit Indian mobile number (e.g. 9876543210) for delivery updates.",
-                    confidence=0.95,
-                    conversation_state=state,
+                return self._checkout_retry(
+                    state, "need_phone", product_id=product_id,
+                    prompt="Please share a valid 10-digit Indian mobile number (e.g. 9876543210) for delivery updates.",
                 )
             state["checkout_phone"] = digits
+            state["checkout_retries"] = 0
             state["pending_question"] = "checkout_address"
             state["checkout_step"] = "need_address"
             return AgentAction(
@@ -426,15 +537,12 @@ class ConversationalCommerceAgent(CommerceService):
         # Step 3: Collect Address
         if pending in {"checkout_address", "need_address"} or state.get("checkout_step") == "need_address":
             if len(text) < 8 or len(text) > 1000:
-                return AgentAction(
-                    agent="commerce",
-                    intent=Intent.order_request,
-                    product_id=product_id,
-                    response_text="Please provide your complete delivery address including house/flat number and street (at least 8 characters).",
-                    confidence=0.95,
-                    conversation_state=state,
+                return self._checkout_retry(
+                    state, "need_address", product_id=product_id,
+                    prompt="Please provide your complete delivery address including house/flat number and street (at least 8 characters).",
                 )
             state["checkout_address"] = text
+            state["checkout_retries"] = 0
             state["pending_question"] = "checkout_pin"
             state["checkout_step"] = "need_pin"
             return AgentAction(
@@ -450,16 +558,13 @@ class ConversationalCommerceAgent(CommerceService):
         if pending in {"checkout_pin", "need_pin"} or state.get("checkout_step") == "need_pin":
             pin_match = re.search(r"\b([1-9][0-9]{5})\b", text)
             if not pin_match:
-                return AgentAction(
-                    agent="commerce",
-                    intent=Intent.order_request,
-                    product_id=product_id,
-                    response_text="Please provide a valid 6-digit Indian PIN code (e.g. 560038).",
-                    confidence=0.95,
-                    conversation_state=state,
+                return self._checkout_retry(
+                    state, "need_pin", product_id=product_id,
+                    prompt="Please provide a valid 6-digit Indian PIN code (e.g. 560038).",
                 )
             pin = pin_match.group(1)
             state["checkout_pin"] = pin
+            state["checkout_retries"] = 0
             state["pending_question"] = "ready_to_create_order"
             state["checkout_step"] = "ready_to_create_order"
 
@@ -549,6 +654,74 @@ class ConversationalCommerceAgent(CommerceService):
                         phrases.add(f"{m} {c[:-1]}")
 
         return sorted(phrases, key=lambda s: len(s), reverse=True)
+
+    def _catalog_vocabulary(self, inventory: InventoryService) -> set[str]:
+        """Every word that appears anywhere in the catalog's own product records."""
+        vocab: set[str] = set()
+        for product in inventory.find_products(""):
+            blob = " ".join(
+                [
+                    product.name or "",
+                    product.category or "",
+                    product.material or "",
+                    product.description or "",
+                    " ".join(product.colors or []),
+                ]
+            ).lower()
+            vocab.update(w for w in re.split(r"[^a-z]+", blob) if w)
+        return vocab
+
+    def _words_outside_catalog(self, phrase: str, inventory: InventoryService) -> list[str]:
+        """Words of a queried phrase that name something the catalog never mentions.
+
+        Generic words ("this", "size", "any") are ignored, so a follow-up such as
+        "do you have this in size 7" is never mistaken for a request the studio cannot
+        fill, while "nike shoes" in a jewellery catalog is.
+        """
+        vocabulary = self._catalog_vocabulary(inventory)
+        words = [w for w in re.split(r"[^a-z]+", phrase.lower()) if len(w) >= 3]
+        return [
+            w
+            for w in words
+            if w not in vocabulary
+            and w not in CATEGORY_NOUNS
+            and w not in QUALIFIER_STOPWORDS
+            and w not in GENERIC_QUERY_WORDS
+        ]
+
+    def _detect_unstocked_request(
+        self, text: str, inventory: InventoryService
+    ) -> tuple[str, str] | None:
+        """Detect a "<material> <category>" request the catalog cannot satisfy.
+
+        Returns ``(qualifier, category)`` when the customer names a material or gem
+        immediately before a jewellery category noun and that word appears nowhere
+        in the catalog - e.g. "diamond ring" or "diamond solitaires" in a moonstone
+        and opal studio. Returns ``None`` whenever the word does occur in the
+        catalog, so pieces the studio really sells are never reported as missing.
+        """
+        normalized = text.lower()
+        for typo, fix in TYPO_MAP.items():
+            normalized = re.sub(r"\b" + typo + r"\b", fix, normalized)
+        for h_word, eng_word in HINGLISH_MAP.items():
+            normalized = re.sub(r"\b" + h_word + r"\b", eng_word, normalized)
+
+        words = [w for w in re.split(r"[^a-z]+", normalized) if w]
+        if len(words) < 2:
+            return None
+
+        vocabulary = self._catalog_vocabulary(inventory)
+        for idx in range(1, len(words)):
+            category = CATEGORY_NOUNS.get(words[idx])
+            if not category:
+                continue
+            qualifier = words[idx - 1]
+            if len(qualifier) < 3 or qualifier in QUALIFIER_STOPWORDS:
+                continue
+            if qualifier in CATEGORY_NOUNS or qualifier in vocabulary:
+                continue
+            return qualifier, category
+        return None
 
     def _retrieve_candidates(
         self, text: str, state: dict[str, Any], inventory: InventoryService
@@ -743,11 +916,22 @@ class ConversationalCommerceAgent(CommerceService):
 
         # 3. Check for catalog misses on explicit product inquiries (e.g. "do you have a diamond ring?")
         # Must NOT pretend to have it if not in catalog and never recommend ungrounded items.
-        if not candidates:
-            item_query_match = re.search(
-                r"\b(?:do\s+you\s+have|looking\s+for|got\s+any|search\s+for)\s+(?:a\s+|an\s+)?([a-zA-Z\s]+?)(?:\?|$|\.|\s+in\s+stock)",
-                text_lower,
-            )
+        item_query_match = re.search(
+            r"\b(?:do\s+you\s+have|do\s+you\s+sell|looking\s+for|got\s+any|search\s+for)\s+"
+            r"(?:a\s+|an\s+)?([a-zA-Z\s]+?)(?:\?|$|\.|\s+in\s+stock)",
+            text_lower,
+        ) or re.search(
+            r"\b(?:are|is)\s+(?:there\s+)?(?:any\s+)?([a-zA-Z\s]+?)\s+(?:available|in\s+stock)\b",
+            text_lower,
+        )
+        # A product the conversation already resolved must not answer for an item the
+        # catalog has never heard of: "are nike shoes available?" used to be answered
+        # with whichever piece was active a moment earlier.
+        names_unknown_item = bool(
+            item_query_match
+            and self._words_outside_catalog(item_query_match.group(1), inventory)
+        )
+        if names_unknown_item:
             if item_query_match:
                 queried_item = item_query_match.group(1).strip()
                 queried_item = re.sub(r"^any\s+", "", queried_item)
@@ -783,7 +967,8 @@ class ConversationalCommerceAgent(CommerceService):
                     else:
                         response_text = (
                             f"We don't currently have {prefix}{queried_item} in our collection. "
-                            "Our team would be happy to check if we can source or craft this for you—would you like me to connect you with them?"
+                            "Our team can check whether we can source or craft it for you, "
+                            "and I've flagged this so they can connect you here."
                         )
 
                     return AgentAction(
@@ -791,6 +976,11 @@ class ConversationalCommerceAgent(CommerceService):
                         intent=Intent.stock_query,
                         product_id=None,
                         response_text=response_text,
+                        escalate=not same_category_prods,
+                        escalation_reason=(
+                            None if same_category_prods
+                            else f"Customer asked for '{queried_item}', which the catalog does not carry."
+                        ),
                         confidence=0.95,
                         conversation_state=conv_state,
                     )
@@ -1123,6 +1313,73 @@ class ConversationalCommerceAgent(CommerceService):
                 product_id=product.id if product else None,
                 response_text=response,
                 confidence=decision.confidence or 0.95,
+                conversation_state=state,
+            )
+
+        # 6a. A bare greeting re-opens the conversation instead of pitching whichever
+        # product was active before it.
+        if GREETING_PATTERN.match(text):
+            store_name = tenant_setting("STORE_NAME") or "our store"
+            return AgentAction(
+                agent="commerce",
+                intent=Intent.other,
+                product_id=None,
+                response_text=(
+                    f"Hello! Welcome to {store_name}. "
+                    "I can help you browse pieces, check sizes and stock, or place an order. "
+                    "What are you looking for today?"
+                ),
+                confidence=0.95,
+                conversation_state=state,
+            )
+
+        # 6b. Material or gem the studio does not carry at all ("a diamond ring")
+        unstocked = self._detect_unstocked_request(text, inventory)
+        if unstocked:
+            qualifier, category_word = unstocked
+            alternatives = [
+                p for p in candidates if category_word in (p.category or "").lower()
+            ]
+            if not alternatives:
+                alternatives = [
+                    p for p in all_products if category_word in (p.category or "").lower()
+                ]
+            alternatives = alternatives[:3]
+            denial = (
+                f"We don't currently have a {qualifier} {category_word} in our collection - "
+                f"every piece is listed in our catalog."
+            )
+            if alternatives:
+                state["last_listing"] = [p.id for p in alternatives]
+                lines = [
+                    f"{i + 1}. {item.name} (₹{item.price:,.0f})"
+                    for i, item in enumerate(alternatives)
+                ]
+                response = (
+                    f"{denial} Here's what we do have: {', '.join(lines)}. "
+                    "Would you like details on any of these?"
+                )
+                return AgentAction(
+                    agent="commerce",
+                    intent=Intent.stock_query,
+                    product_id=None,
+                    response_text=response,
+                    confidence=decision.confidence or 0.9,
+                    conversation_state=state,
+                )
+            return AgentAction(
+                agent="commerce",
+                intent=Intent.stock_query,
+                product_id=None,
+                response_text=(
+                    f"{denial} I've flagged this for our team so someone can help you "
+                    "with what you're looking for."
+                ),
+                escalate=True,
+                escalation_reason=(
+                    f"Customer asked for a {qualifier} {category_word}, which the catalog does not carry."
+                ),
+                confidence=decision.confidence or 0.9,
                 conversation_state=state,
             )
 

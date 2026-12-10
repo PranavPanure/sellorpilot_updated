@@ -689,3 +689,81 @@ def test_order_endpoints_auth_and_rate_limits(clean_db):
         assert rate_key_beta == "tenant:tenant_beta"
     finally:
         current_tenant_id.reset(t_token)
+
+
+def test_the_session_is_clean_before_stock_is_reserved(clean_db, monkeypatch):
+    """A live Telegram order died here with "database is locked" at the final step.
+
+    InventoryService reserves stock on a session of its own. While the request session
+    still held uncommitted writes - the customer's own message - that second connection
+    could not take SQLite's write lock, waited out the busy timeout and failed, so the
+    order was never created and the customer got no reply at all.
+    """
+    import api.routes_chat as routes_chat
+
+    db, inventory, _ = clean_db
+    monkeypatch.setattr("api.routes_chat.tenant_setting", lambda k: None)
+    monkeypatch.setattr("api.routes_orders.tenant_setting", lambda k: None)
+
+    state = {
+        "active_product_id": "prod-101",
+        "quantity": 1,
+        "pending_question": None,
+        "checkout_step": "ready_to_create_order",
+        "checkout_name": "Aditi Roy",
+        "checkout_phone": "9876543210",
+        "checkout_address": "Flat 402, Sunshine Apts, Indiranagar, Bengaluru",
+        "checkout_pin": "560038",
+    }
+    conv = ConversationORM(
+        customer_id="web-09876543210987654321098765432109",
+        channel="website",
+        state=state,
+    )
+    db.add(conv)
+    db.commit()
+
+    action = AgentAction(
+        agent="commerce",
+        intent=Intent.order_request,
+        response_text="Placing your order now.",
+        product_id="prod-101",
+        quantity=1,
+        confidence=1.0,
+        conversation_state=state,
+    )
+
+    fake_app = MagicMock()
+    fake_app.state.inventory_service = inventory
+    fake_app.state.orchestrator.process_event = MagicMock(return_value=action)
+    req = Request({
+        "type": "http", "http_version": "1.1", "method": "POST", "scheme": "https",
+        "path": "/webhook/message", "raw_path": b"/webhook/message", "query_string": b"",
+        "headers": [], "server": ("test", 443), "client": ("127.0.0.1", 1234), "app": fake_app,
+    })
+
+    seen: dict[str, Any] = {}
+    original = routes_chat.place_order_record
+
+    def _spy(session, inventory_service, **kwargs):
+        # Not session.new: autoflush empties that while the write lock is still held.
+        # An open transaction here is what blocks the inventory service's connection.
+        seen["in_transaction"] = session.in_transaction()
+        return original(session, inventory_service, **kwargs)
+
+    monkeypatch.setattr("api.routes_chat.place_order_record", _spy)
+
+    message = IncomingMessage(
+        message_id="msg-lock-1",
+        customer_id="web-09876543210987654321098765432109",
+        channel="website",
+        text="560038",
+        timestamp=utcnow(),
+    )
+    result = process_incoming_message(message, req, db)
+
+    assert seen["in_transaction"] is False, (
+        "the request session must hold no open write transaction when the inventory "
+        "service reserves stock on its own connection"
+    )
+    assert result["action"]["order_id"]
