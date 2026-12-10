@@ -288,13 +288,21 @@ def test_offset_advances_past_update_that_fails_to_route(poll_env, monkeypatch):
     assert asyncio.run(run()) == 7002
 
 
-def test_webhook_conflict_is_reported_clearly(poll_env):
-    """Telegram's 409 means a webhook is registered; say so instead of hammering it."""
+@pytest.mark.parametrize("description", [
+    "Conflict: can't use getUpdates method while webhook is active",
+    "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running",
+])
+def test_409_conflict_reports_telegrams_reason_and_both_remedies(poll_env, description):
+    """Telegram returns 409 for two different causes, so do not guess which one it is.
+
+    A message that only mentions a webhook sends you hunting one that does not exist
+    when the real cause is a second instance polling the same bot.
+    """
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(409, json={
             "ok": False,
             "error_code": 409,
-            "description": "Conflict: can't use getUpdates method while webhook is active",
+            "description": description,
         })
 
     async def run():
@@ -305,8 +313,24 @@ def test_webhook_conflict_is_reported_clearly(poll_env):
         asyncio.run(run())
 
     message = str(excinfo.value)
-    assert "webhook" in message.lower()
-    assert "deleteWebhook" in message or "TELEGRAM_POLLING_ENABLED" in message
+    # Telegram's own words are passed through, so the actual cause is visible.
+    assert description in message
+    # Both remedies are named, whichever cause it was.
+    assert "deleteWebhook" in message
+    assert "polling" in message.lower()
+
+
+def test_409_conflict_survives_an_unparseable_body(poll_env):
+    """A 409 with a non-JSON body still raises the conflict rather than a parse error."""
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, content=b"<html>gateway</html>")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await poll_once(client, fake_bot_token(), None, app, "tenant-poll")
+
+    with pytest.raises(TelegramPollingConflict):
+        asyncio.run(run())
 
 
 def test_group_chat_update_is_ignored_when_polled(poll_env):

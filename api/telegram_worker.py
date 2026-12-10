@@ -9,9 +9,10 @@ Telegram offers two mutually exclusive inbound transports:
   it works on plain localhost with no tunnel and no inbound firewall rule.
 
 Telegram refuses ``getUpdates`` with HTTP 409 while a webhook is registered, so only
-one of the two may be active for a given bot at a time. This worker therefore stays
-off unless ``TELEGRAM_POLLING_ENABLED`` is set, and it reports the conflict clearly
-rather than retrying in a tight loop.
+one of the two may be active for a given bot at a time. It also returns 409 when a
+second poller is already running against the same bot. This worker therefore stays off
+unless ``TELEGRAM_POLLING_ENABLED`` is set, and when it does hit a 409 it reports
+Telegram's own description alongside both remedies rather than retrying in a tight loop.
 
 Both transports converge on :func:`api.routes_telegram.process_telegram_update`, which
 owns deduplication, group-chat rejection, ``/start`` deep links, button callbacks and
@@ -135,11 +136,22 @@ async def poll_once(
     )
 
     if response.status_code == 409:
-        # A webhook is registered for this bot, so Telegram will not serve getUpdates.
+        # Telegram uses 409 for two distinct causes, and guessing the wrong one sends
+        # you hunting a webhook that does not exist. Report its own description and
+        # name both remedies.
+        try:
+            description = str(response.json().get("description", "")).strip()
+        except Exception:
+            description = ""
+        detail = f" Telegram said: {description}." if description else ""
         raise TelegramPollingConflict(
-            "Telegram refused getUpdates because a webhook is registered for this bot. "
-            "Call deleteWebhook (or DELETE /channels/telegram/disconnect) to poll, "
-            "or set TELEGRAM_POLLING_ENABLED=false to stay on the webhook."
+            "Telegram refused getUpdates with a 409 conflict."
+            + detail
+            + " Either a webhook is registered for this bot - call deleteWebhook (or"
+            " DELETE /channels/telegram/disconnect), or set TELEGRAM_POLLING_ENABLED=false"
+            " to stay on the webhook - or another instance of this app is already polling"
+            " the same bot, in which case stop the duplicate: one bot supports only one"
+            " poller."
         )
 
     response.raise_for_status()
