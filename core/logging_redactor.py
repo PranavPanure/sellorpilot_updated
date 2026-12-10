@@ -17,6 +17,13 @@ SECRET_TOKEN_PATTERN = re.compile(
     r"(?i)\b(shpat_[a-fA-F0-9]{32}|shpss_[a-fA-F0-9]{32}|sk-ant-[a-zA-Z0-9_\-]{30,}|[0-9]{9,10}:[a-zA-Z0-9_\-]{35})\b"
 )
 BEARER_AUTH_PATTERN = re.compile(r"(?i)\bBearer\s+[a-zA-Z0-9_\-\.]{12,}\b")
+# Telegram bot tokens are <bot_id>:<secret>. Two shapes leak in practice and neither is
+# caught by SECRET_TOKEN_PATTERN above: bot ids outside 9-10 digits, and the token inside
+# an api.telegram.org URL, where the preceding "bot" defeats a word-boundary anchor
+# (httpx errors carry the full request URL). PHONE_PATTERN would otherwise mask only the
+# 10-digit bot id and leave the secret half in the clear, so these run first.
+TELEGRAM_BOT_URL_PATTERN = re.compile(r"(?i)/bot\d{8,12}:[A-Za-z0-9_-]{35,}")
+TELEGRAM_TOKEN_PATTERN = re.compile(r"\b\d{8,12}:[A-Za-z0-9_-]{35,}")
 KEY_VALUE_SECRET_PATTERN = re.compile(
     r'(?i)(["\']?(?:api[_-]?key|secret|password|access[_-]?token|auth[_-]?token|token|card_number|cvv|pin)["\']?\s*[:=]\s*["\']?)([^"\'\s,}{]+)(["\']?)'
 )
@@ -33,7 +40,10 @@ def redact_pii_string(text: str) -> str:
     if not isinstance(text, str) or not text:
         return text
 
-    # First redact known token formats
+    # First redact known token formats. Telegram URL form before the bare-token form, so
+    # the "/bot" prefix survives and the message stays readable as a URL.
+    text = TELEGRAM_BOT_URL_PATTERN.sub("/bot[REDACTED_TOKEN]", text)
+    text = TELEGRAM_TOKEN_PATTERN.sub("[REDACTED_TOKEN]", text)
     text = SECRET_TOKEN_PATTERN.sub("[REDACTED_TOKEN]", text)
     text = BEARER_AUTH_PATTERN.sub("Bearer [REDACTED_TOKEN]", text)
 

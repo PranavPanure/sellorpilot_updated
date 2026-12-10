@@ -144,3 +144,11 @@
 .empty-action-card button{margin-top:auto}
 
 
+
+/* Per-channel thread avatars in the shared inbox, so Telegram threads read as
+   distinct from WhatsApp, Instagram and website chats at a glance. */
+.thread-avatar{font-size:12px;line-height:1}
+.thread-avatar.channel-telegram{background:#e4eef6;color:#2f6f98}
+.thread-avatar.channel-whatsapp{background:#e6f0e2;color:#4b7a3f}
+.thread-avatar.channel-instagram{background:#f3e9f0;color:#8b5375}
+.thread-avatar.channel-website{background:#eeeee9;color:#6c6f64}

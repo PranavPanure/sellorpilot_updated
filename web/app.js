@@ -479,11 +479,29 @@ function renderNotes(notes) {
     </div>
   `).join('');
 }
+// Channel presentation: a glyph and a human label per messaging channel, so a
+// Telegram thread is distinguishable at a glance from WhatsApp, Instagram and website
+// chats in the shared inbox. Unknown channels fall back to the old two-letter initials.
+const CHANNEL_META = {
+  telegram: { glyph: '\u27A4', label: 'Telegram' },
+  whatsapp: { glyph: '\u2706', label: 'WhatsApp' },
+  instagram: { glyph: '\u25C9', label: 'Instagram' },
+  website: { glyph: '\u25A3', label: 'Website' },
+};
+function channelMeta(channel) {
+  const key = String(channel || '').toLowerCase();
+  if (CHANNEL_META[key]) return { ...CHANNEL_META[key], key };
+  return { glyph: key.slice(0, 2).toUpperCase() || '?', label: channel || 'Unknown', key };
+}
+
 async function loadThreads(offset = 0) {
   try {
     state.offsets.threads = offset;
     const rows = await api(`/conversations?limit=50&offset=${offset}`);
-    const rowsHtml=rows.map(conversation => `<button class="thread-button ${conversation.needs_attention || conversation.delivery_failed ? 'needs-attention' : ''}" data-thread-id="${conversation.id}" data-customer-id="${escapeHtml(conversation.customer_id)}"><span class="thread-avatar">${escapeHtml(conversation.channel.slice(0,2).toUpperCase())}</span><span class="thread-meta"><b>${escapeHtml(conversation.customer_id)}</b><small>${conversation.message_count} messages · ${escapeHtml(conversation.channel)}</small><em>${escapeHtml(conversation.last_message || '')}</em></span>${conversation.needs_attention ? '<i class="attention-dot" title="Seller attention needed"></i>' : ''}</button>`).join('');
+    const rowsHtml=rows.map(conversation => {
+      const ch = channelMeta(conversation.channel);
+      return `<button class="thread-button ${conversation.needs_attention || conversation.delivery_failed ? 'needs-attention' : ''}" data-thread-id="${conversation.id}" data-customer-id="${escapeHtml(conversation.customer_id)}" data-channel="${escapeHtml(ch.key)}"><span class="thread-avatar channel-${escapeHtml(ch.key)}" title="${escapeHtml(ch.label)}">${escapeHtml(ch.glyph)}</span><span class="thread-meta"><b>${escapeHtml(conversation.customer_id)}</b><small>${conversation.message_count} messages · ${escapeHtml(ch.label)}</small><em>${escapeHtml(conversation.last_message || '')}</em></span>${conversation.needs_attention ? '<i class="attention-dot" title="Seller attention needed"></i>' : ''}</button>`;
+    }).join('');
     $('#thread-list').innerHTML = offset ? $('#thread-list').innerHTML + rowsHtml : rowsHtml || '<p class="empty-state">Connected customer conversations will appear here.</p>';
     $('#threads-more').classList.toggle('hidden', rows.length < 50);
     await Promise.all([loadAttentionQueue(), loadCannedReplies()]);
@@ -508,7 +526,7 @@ async function loadAttentionQueue() {
 
     return `<article class="attention-item">
       <button class="attention-open" data-thread-id="${row.conversation_id}" data-customer-id="${escapeHtml(row.customer_id)}">
-        <b>${escapeHtml(row.customer_id)} · ${escapeHtml(row.channel)}</b>
+        <b>${escapeHtml(row.customer_id)} · ${escapeHtml(channelMeta(row.channel).label)}</b>
         <div style="display:flex;gap:4px;flex-wrap:wrap;margin:2px 0;">${reasonsHtml} ${slaBadge} ${botBadge} ${metaBadge}</div>
         <small>${escapeHtml(row.last_message || row.reason || '')}</small>
       </button>
@@ -536,7 +554,7 @@ async function openThread(id, customerId) {
     state.selectedCustomer = customerId;
     state.channel = data.channel;
     state.currentConversation = data;
-    $('#chat-status').textContent = `${customerId} · ${data.channel}`;
+    $('#chat-status').textContent = `${customerId} · ${channelMeta(data.channel).label}`;
     $('#chat-log').innerHTML = '';
     for (const message of data.messages) addChatMessage(message.sender === 'customer' ? 'customer' : message.sender, message.text, message.delivery_status, message.message_id);
 

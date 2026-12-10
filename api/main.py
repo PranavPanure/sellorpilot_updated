@@ -31,6 +31,7 @@ from api.routes_shopify import router as shopify_router, webhook_router as shopi
 from api.routes_woocommerce import router as woocommerce_router, webhook_router as woocommerce_webhook_router
 from api.routes_admin import router as admin_router
 from api.meta_worker import outbox_worker
+from api.telegram_worker import telegram_polling_worker
 from api.agent_scheduler import agent_scheduler
 from api.webhook_worker import webhook_worker_loop
 from api.routes_auth import router as auth_router
@@ -139,6 +140,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             asyncio.create_task(agent_scheduler(app)),
             asyncio.create_task(webhook_worker_loop(app)),
         ]
+        # Telegram long polling is the development transport: opt-in, because Telegram
+        # refuses getUpdates while a webhook is registered for the same bot.
+        if settings.TELEGRAM_POLLING_ENABLED:
+            tasks.append(asyncio.create_task(telegram_polling_worker(app)))
     logger.info("SellerPilot started (mocks=%s, Claude configured=%s, model=%s).",
                 settings.USE_MOCKS, bool(settings.ANTHROPIC_API_KEY), settings.ANTHROPIC_MODEL)
     try:

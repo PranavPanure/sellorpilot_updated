@@ -56,6 +56,76 @@ When a customer taps this link:
 
 ---
 
+## Local development: long polling instead of a webhook
+
+Telegram offers two mutually exclusive inbound transports, and SellerPilot implements
+both:
+
+| | `setWebhook` | `getUpdates` long polling |
+|---|---|---|
+| Used for | Production | Local development |
+| Needs a public HTTPS URL | Yes (ngrok or similar locally) | No |
+| Entry point | `POST /webhooks/telegram/<tenant_id>` | `api/telegram_worker.py` |
+| Enabled by | `POST /channels/telegram/connect` | `TELEGRAM_POLLING_ENABLED=true` |
+
+Telegram refuses `getUpdates` with HTTP 409 while a webhook is registered for the same
+bot, so only one transport can be active at a time. The worker reports that conflict
+explicitly rather than retrying in a tight loop.
+
+Both transports converge on `process_telegram_update()` in `api/routes_telegram.py`,
+which owns deduplication, group-chat rejection, `/start` deep links, button callbacks
+and orchestrator dispatch. Reply generation and persistence are not duplicated per
+transport, so behaviour is identical whichever one is active.
+
+### Run it locally
+
+1. Put your BotFather token in `.env` (gitignored; never commit it):
+
+   ```ini
+   TELEGRAM_BOT_TOKEN=<your token from @BotFather>
+   TELEGRAM_POLLING_ENABLED=true
+   ```
+
+   In development the token is read through `tenant_setting("TELEGRAM_BOT_TOKEN")`, so a
+   token stored encrypted for the tenant still wins; this env var is only the fallback.
+   In production the env fallback is disabled and the per-tenant encrypted value is the
+   only source.
+
+2. Make sure no webhook is registered for the bot, or polling will 409:
+
+   ```bash
+   curl -X POST "https://api.telegram.org/bot<token>/deleteWebhook"
+   ```
+
+3. Start the API. The worker logs `Telegram polling worker started for tenant <id>`:
+
+   ```bash
+   ./.venv/Scripts/python.exe -m uvicorn api.main:app --reload
+   ```
+
+4. Message your bot in Telegram. The thread appears in the Conversations tab with a
+   Telegram glyph, and the generated reply is delivered back to the same chat.
+
+### Operational notes
+
+- **Which tenant receives polled messages.** Polling is a single-bot development
+  transport, so updates are delivered into `TELEGRAM_POLL_TENANT_ID`, defaulting to
+  `TENANT_ID`. Multi-tenant deployments use the webhook, which carries the tenant in
+  its path.
+- **Offset handling.** The polling offset is held in memory, so a restart can refetch
+  updates Telegram has not yet expired. That is safe: `process_telegram_update`
+  deduplicates on `telegram:<tenant_id>:<update_id>` in the webhook outbox, so a
+  replay neither stores the message twice nor sends a second reply.
+- **A failing update does not wedge the loop.** The offset advances past an update that
+  raises, the failure is logged, and deduplication keeps any later replay idempotent.
+- **`USE_MOCKS` does not gate this path.** That flag selects deterministic LLM and
+  inventory stand-ins; it says nothing about channel transport. Polling is gated by
+  `TELEGRAM_POLLING_ENABLED` alone, which is off by default, so the test suite and
+  production never poll. Tests exercise the worker by injecting a mock HTTP transport
+  rather than by setting a flag.
+
+---
+
 ## Security & Architecture Guardrails
 
 1. **Per-Tenant Webhook Authentication**:
@@ -70,3 +140,7 @@ When a customer taps this link:
    - Outbound requests honor Telegram's 429 `retry_after` parameters with exponential backoff.
 6. **Encrypted Customer IDs**:
    - The Telegram `chat_id` is treated as PII and encrypted in SQLite/Postgres using `EncryptedPII`.
+7. **Bot Token Redaction in Logs**:
+   - `core/logging_redactor.py` masks `<bot_id>:<secret>` tokens for bot ids of 8-12
+     digits, and also inside `https://api.telegram.org/bot<token>/...` URLs, which is
+     the form that leaks when httpx raises an error carrying the request URL.

@@ -377,6 +377,207 @@ def handle_telegram_callback(
     return {"ok": True, "callback_handled": True, "reply": reply_text}
 
 
+def process_telegram_update(
+    payload: dict[str, Any],
+    tenant_id: str,
+    db: Session,
+    request: Request,
+) -> dict[str, Any]:
+    """Dedupe and route one Telegram update, whether it arrived by webhook or by polling.
+
+    The caller is responsible for authenticating the update (webhook secret token, or
+    ownership of the polled bot token) and for having activated the tenant, so that
+    tenant_setting() and the tenant-scoped queries below resolve correctly.
+    """
+    tenant = db.query(TenantORM).filter_by(id=tenant_id).first()
+    if not tenant:
+        return {"ok": True, "ignored": "unknown_tenant"}
+
+    # 4. Dedupe by update_id scoped by tenant
+    update_id = payload.get("update_id")
+    if update_id is not None:
+        event_key = f"telegram:{tenant_id}:{update_id}"
+        outbox_entry = WebhookOutboxORM(
+            event_key=event_key,
+            event_type="telegram_update",
+            payload=json.dumps({"update_id": update_id}),
+            status="processed",
+        )
+        db.add(outbox_entry)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return {"ok": True, "duplicate": True}
+
+    # 5. Handle button presses (callback_query) directly without LLM
+    if "callback_query" in payload:
+        return handle_telegram_callback(payload["callback_query"], tenant_id, db)
+
+    # 6. Check for message
+    message_obj = payload.get("message")
+    if not message_obj:
+        return {"ok": True, "ignored": "unsupported_event"}
+
+    # 7. Ignore groups, supergroups, and channels (only private chat supported)
+    chat = message_obj.get("chat", {})
+    chat_type = chat.get("type")
+    if chat_type in ("group", "supergroup", "channel"):
+        return {"ok": True, "ignored": "group_chat"}
+
+    chat_id = str(chat.get("id"))
+    text = str(message_obj.get("text", "")).strip()
+    msg_id = str(message_obj.get("message_id"))
+
+    if not text or not chat_id:
+        return {"ok": True, "ignored": "empty_text"}
+
+    channel = _get_telegram_channel()
+
+    # 8. Handle /start with deep-link payloads (t.me/<bot>?start=<product_id>)
+    if text.startswith("/start"):
+        payload_sku = text.removeprefix("/start").strip()
+        customer_hash = customer_lookup_hash(chat_id, tenant_id)
+        conv = db.query(ConversationORM).filter_by(
+            customer_id_hash=customer_hash,
+            channel="telegram",
+        ).first()
+        if not conv:
+            conv = ConversationORM(
+                customer_id=chat_id,
+                channel="telegram",
+                state={},
+                created_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            db.add(conv)
+            db.flush()
+
+        state = dict(conv.state) if conv.state else {}
+
+        if payload_sku:
+            product = db.query(ProductORM).filter(
+                ProductORM.is_active.is_(True),
+                or_(
+                    ProductORM.id == payload_sku,
+                    ProductORM.id.ilike(f"%{payload_sku}%"),
+                ),
+            ).first()
+
+            if product:
+                state["active_product_id"] = product.id
+                state["pending_question"] = "offer_buy"
+                conv.state = state
+                conv.updated_at = utcnow()
+                conv.last_customer_message_at = utcnow()
+
+                reply_text = (
+                    f"✨ Welcome to {tenant.name}!\n\n"
+                    f"*{product.name}*\n"
+                    f"Category: {product.category}\n"
+                    f"Price: ₹{product.price:,.2f}\n\n"
+                    f"{product.description}\n\n"
+                    "Tap a size below or confirm to get started:"
+                )
+                buttons = []
+                if product.sizes:
+                    for s in product.sizes:
+                        buttons.append({"text": f"Size {s}", "callback_data": f"size:{s}"})
+                buttons.append({"text": "Confirm order", "callback_data": "confirm_order"})
+                buttons.append({"text": "Talk to a person", "callback_data": "escalate_human"})
+
+                start_hash = hashlib.sha256(f"{tenant_id}|telegram|{chat_id}|{msg_id}".encode()).hexdigest()[:24]
+                customer_record = MessageORM(
+                    conversation_id=conv.id,
+                    message_id=f"msg-tg-{start_hash}",
+                    sender="customer",
+                    text=text,
+                    timestamp=utcnow(),
+                )
+                agent_record = MessageORM(
+                    conversation_id=conv.id,
+                    message_id=f"reply-tg-{token_hex(8)}",
+                    sender="agent",
+                    text=reply_text,
+                    timestamp=utcnow(),
+                    delivery_status="sent",
+                )
+                db.add_all([customer_record, agent_record])
+                db.commit()
+
+                try:
+                    channel.send_buttons(chat_id, reply_text, buttons)
+                except TelegramProviderError as exc:
+                    logger.warning("Could not send Telegram deep link buttons: %s", exc)
+
+                return {"ok": True, "started_product": product.id}
+
+        # Plain /start without deep link
+        reply_text = (
+            f"Welcome to {tenant.name}! 👋\n\n"
+            "I can help you browse products, check sizes, and place orders directly in chat. "
+            "What are you looking for today?"
+        )
+        buttons = [
+            {"text": "Talk to a person", "callback_data": "escalate_human"},
+        ]
+        conv.last_customer_message_at = utcnow()
+        conv.updated_at = utcnow()
+        plain_start_hash = hashlib.sha256(f"{tenant_id}|telegram|{chat_id}|{msg_id}".encode()).hexdigest()[:24]
+        db.add_all([
+            MessageORM(conversation_id=conv.id, message_id=f"msg-tg-{plain_start_hash}", sender="customer", text=text, timestamp=utcnow()),
+            MessageORM(conversation_id=conv.id, message_id=f"reply-tg-{token_hex(8)}", sender="agent", text=reply_text, timestamp=utcnow(), delivery_status="sent"),
+        ])
+        db.commit()
+
+        try:
+            channel.send_buttons(chat_id, reply_text, buttons)
+        except TelegramProviderError as exc:
+            logger.warning("Could not send Telegram start message: %s", exc)
+
+        return {"ok": True, "started": True}
+
+    # 9. Standard incoming text message: process through orchestrator
+    inbound = IncomingMessage(
+        message_id=f"tg-{msg_id}",
+        customer_id=chat_id,
+        channel="telegram",
+        text=text,
+        has_media=bool(message_obj.get("photo") or message_obj.get("document")),
+        timestamp=utcnow(),
+    )
+
+    result = process_incoming_message(inbound, request, db)
+    if result.get("reply_message_id"):
+        reply_record = db.query(MessageORM).filter_by(message_id=result["reply_message_id"]).first()
+        if reply_record and reply_record.text:
+            try:
+                # Check if action or state includes size choices to provide buttons
+                active_id = result.get("action", {}).get("product_id") if result.get("action") else None
+                buttons = []
+                if active_id:
+                    product = db.query(ProductORM).filter_by(id=active_id).first()
+                    if product and product.sizes:
+                        for s in product.sizes:
+                            buttons.append({"text": f"Size {s}", "callback_data": f"size:{s}"})
+                        buttons.append({"text": "Confirm order", "callback_data": "confirm_order"})
+                        buttons.append({"text": "Talk to a person", "callback_data": "escalate_human"})
+
+                if buttons:
+                    channel.send_buttons(chat_id, reply_record.text, buttons)
+                else:
+                    channel.send_text(chat_id, reply_record.text)
+                reply_record.delivery_status = "sent"
+                db.commit()
+            except TelegramProviderError as exc:
+                logger.warning("Could not deliver Telegram reply: %s", exc)
+                reply_record.delivery_status = "failed"
+                reply_record.delivery_error = type(exc).__name__
+                db.commit()
+
+    return {"ok": True, "status": result.get("status")}
+
+
 @router.post("/webhooks/telegram/{tenant_id}")
 async def receive_telegram_webhook(
     tenant_id: str,
@@ -407,186 +608,5 @@ async def receive_telegram_webhook(
         except Exception as exc:
             raise HTTPException(status_code=400, detail="Invalid Telegram webhook payload.") from exc
 
-        # 4. Dedupe by update_id scoped by tenant
-        update_id = payload.get("update_id")
-        if update_id is not None:
-            event_key = f"telegram:{tenant_id}:{update_id}"
-            outbox_entry = WebhookOutboxORM(
-                event_key=event_key,
-                event_type="telegram_update",
-                payload=json.dumps({"update_id": update_id}),
-                status="processed",
-            )
-            db.add(outbox_entry)
-            try:
-                db.commit()
-            except IntegrityError:
-                db.rollback()
-                return {"ok": True, "duplicate": True}
-
-        # 5. Handle button presses (callback_query) directly without LLM
-        if "callback_query" in payload:
-            return handle_telegram_callback(payload["callback_query"], tenant_id, db)
-
-        # 6. Check for message
-        message_obj = payload.get("message")
-        if not message_obj:
-            return {"ok": True, "ignored": "unsupported_event"}
-
-        # 7. Ignore groups, supergroups, and channels (only private chat supported)
-        chat = message_obj.get("chat", {})
-        chat_type = chat.get("type")
-        if chat_type in ("group", "supergroup", "channel"):
-            return {"ok": True, "ignored": "group_chat"}
-
-        chat_id = str(chat.get("id"))
-        text = str(message_obj.get("text", "")).strip()
-        msg_id = str(message_obj.get("message_id"))
-
-        if not text or not chat_id:
-            return {"ok": True, "ignored": "empty_text"}
-
-        channel = _get_telegram_channel()
-
-        # 8. Handle /start with deep-link payloads (t.me/<bot>?start=<product_id>)
-        if text.startswith("/start"):
-            payload_sku = text.removeprefix("/start").strip()
-            customer_hash = customer_lookup_hash(chat_id, tenant_id)
-            conv = db.query(ConversationORM).filter_by(
-                customer_id_hash=customer_hash,
-                channel="telegram",
-            ).first()
-            if not conv:
-                conv = ConversationORM(
-                    customer_id=chat_id,
-                    channel="telegram",
-                    state={},
-                    created_at=utcnow(),
-                    updated_at=utcnow(),
-                )
-                db.add(conv)
-                db.flush()
-
-            state = dict(conv.state) if conv.state else {}
-
-            if payload_sku:
-                product = db.query(ProductORM).filter(
-                    ProductORM.is_active.is_(True),
-                    or_(
-                        ProductORM.id == payload_sku,
-                        ProductORM.id.ilike(f"%{payload_sku}%"),
-                    ),
-                ).first()
-
-                if product:
-                    state["active_product_id"] = product.id
-                    state["pending_question"] = "offer_buy"
-                    conv.state = state
-                    conv.updated_at = utcnow()
-                    conv.last_customer_message_at = utcnow()
-
-                    reply_text = (
-                        f"✨ Welcome to {tenant.name}!\n\n"
-                        f"*{product.name}*\n"
-                        f"Category: {product.category}\n"
-                        f"Price: ₹{product.price:,.2f}\n\n"
-                        f"{product.description}\n\n"
-                        "Tap a size below or confirm to get started:"
-                    )
-                    buttons = []
-                    if product.sizes:
-                        for s in product.sizes:
-                            buttons.append({"text": f"Size {s}", "callback_data": f"size:{s}"})
-                    buttons.append({"text": "Confirm order", "callback_data": "confirm_order"})
-                    buttons.append({"text": "Talk to a person", "callback_data": "escalate_human"})
-
-                    start_hash = hashlib.sha256(f"{tenant_id}|telegram|{chat_id}|{msg_id}".encode()).hexdigest()[:24]
-                    customer_record = MessageORM(
-                        conversation_id=conv.id,
-                        message_id=f"msg-tg-{start_hash}",
-                        sender="customer",
-                        text=text,
-                        timestamp=utcnow(),
-                    )
-                    agent_record = MessageORM(
-                        conversation_id=conv.id,
-                        message_id=f"reply-tg-{token_hex(8)}",
-                        sender="agent",
-                        text=reply_text,
-                        timestamp=utcnow(),
-                        delivery_status="sent",
-                    )
-                    db.add_all([customer_record, agent_record])
-                    db.commit()
-
-                    try:
-                        channel.send_buttons(chat_id, reply_text, buttons)
-                    except TelegramProviderError as exc:
-                        logger.warning("Could not send Telegram deep link buttons: %s", exc)
-
-                    return {"ok": True, "started_product": product.id}
-
-            # Plain /start without deep link
-            reply_text = (
-                f"Welcome to {tenant.name}! 👋\n\n"
-                "I can help you browse products, check sizes, and place orders directly in chat. "
-                "What are you looking for today?"
-            )
-            buttons = [
-                {"text": "Talk to a person", "callback_data": "escalate_human"},
-            ]
-            conv.last_customer_message_at = utcnow()
-            conv.updated_at = utcnow()
-            plain_start_hash = hashlib.sha256(f"{tenant_id}|telegram|{chat_id}|{msg_id}".encode()).hexdigest()[:24]
-            db.add_all([
-                MessageORM(conversation_id=conv.id, message_id=f"msg-tg-{plain_start_hash}", sender="customer", text=text, timestamp=utcnow()),
-                MessageORM(conversation_id=conv.id, message_id=f"reply-tg-{token_hex(8)}", sender="agent", text=reply_text, timestamp=utcnow(), delivery_status="sent"),
-            ])
-            db.commit()
-
-            try:
-                channel.send_buttons(chat_id, reply_text, buttons)
-            except TelegramProviderError as exc:
-                logger.warning("Could not send Telegram start message: %s", exc)
-
-            return {"ok": True, "started": True}
-
-        # 9. Standard incoming text message: process through orchestrator
-        inbound = IncomingMessage(
-            message_id=f"tg-{msg_id}",
-            customer_id=chat_id,
-            channel="telegram",
-            text=text,
-            has_media=bool(message_obj.get("photo") or message_obj.get("document")),
-            timestamp=utcnow(),
-        )
-
-        result = process_incoming_message(inbound, request, db)
-        if result.get("reply_message_id"):
-            reply_record = db.query(MessageORM).filter_by(message_id=result["reply_message_id"]).first()
-            if reply_record and reply_record.text:
-                try:
-                    # Check if action or state includes size choices to provide buttons
-                    active_id = result.get("action", {}).get("product_id") if result.get("action") else None
-                    buttons = []
-                    if active_id:
-                        product = db.query(ProductORM).filter_by(id=active_id).first()
-                        if product and product.sizes:
-                            for s in product.sizes:
-                                buttons.append({"text": f"Size {s}", "callback_data": f"size:{s}"})
-                            buttons.append({"text": "Confirm order", "callback_data": "confirm_order"})
-                            buttons.append({"text": "Talk to a person", "callback_data": "escalate_human"})
-
-                    if buttons:
-                        channel.send_buttons(chat_id, reply_record.text, buttons)
-                    else:
-                        channel.send_text(chat_id, reply_record.text)
-                    reply_record.delivery_status = "sent"
-                    db.commit()
-                except TelegramProviderError as exc:
-                    logger.warning("Could not deliver Telegram reply: %s", exc)
-                    reply_record.delivery_status = "failed"
-                    reply_record.delivery_error = type(exc).__name__
-                    db.commit()
-
-        return {"ok": True, "status": result.get("status")}
+        # 4-9. Dedupe and route the update (shared with the polling worker)
+        return process_telegram_update(payload, tenant_id, db, request)
