@@ -166,6 +166,23 @@ def test_polling_disabled_by_default():
     assert fresh.TELEGRAM_BOT_TOKEN == ""
 
 
+def test_suite_never_polls_the_real_bot_api():
+    """conftest must neutralise a developer's .env before any TestClient boots.
+
+    TestClient runs the application lifespan, which starts the polling worker whenever
+    TELEGRAM_POLLING_ENABLED is set. With polling enabled in .env the suite long-polled
+    the developer's live bot, stealing updates from their running app and provoking 409
+    conflicts on both sides. The blank token matters too: tenant_setting's development
+    fallback would otherwise resolve the real one for a tenant the test database lacks.
+    """
+    assert settings.TELEGRAM_POLLING_ENABLED is False, (
+        "tests/conftest.py must keep TELEGRAM_POLLING_ENABLED false"
+    )
+    assert settings.TELEGRAM_BOT_TOKEN == "", (
+        "tests/conftest.py must blank TELEGRAM_BOT_TOKEN"
+    )
+
+
 def test_poll_tenant_defaults_to_single_tenant_id(monkeypatch):
     """The dev poller delivers into TENANT_ID unless a tenant is named explicitly."""
     monkeypatch.setattr(settings, "TENANT_ID", "store-7")

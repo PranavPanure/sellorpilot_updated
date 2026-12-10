@@ -17,6 +17,16 @@ settings.USE_MOCKS = True
 settings.ANTHROPIC_API_KEY = ""
 settings.GEMINI_API_KEY = ""
 
+# Keep the suite off the real Telegram Bot API. Every TestClient runs the application
+# lifespan, which starts the polling worker when TELEGRAM_POLLING_ENABLED is set - and a
+# developer with polling enabled in .env had the suite long-poll their own live bot,
+# stealing updates from their running app and provoking 409 conflicts on both sides
+# (Telegram serves getUpdates to one poller per bot). Blanking the token too stops the
+# development env fallback resolving it for a tenant the test database does not have.
+# Tests that exercise polling set both explicitly through their own fixtures.
+settings.TELEGRAM_POLLING_ENABLED = False
+settings.TELEGRAM_BOT_TOKEN = ""
+
 # Give the suite its own throwaway database, set before anything imports db.base, which
 # builds the engine from this value at import time. Tests used to share the developer's
 # sellerpilot_app.db: every run left demo tenants and conversations behind in it, so the
