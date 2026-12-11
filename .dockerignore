@@ -1,6 +1,7 @@
 # Environment variables and secrets
 .env*
 *.env
+deploy-secrets.local.txt
 
 # Git metadata
 .git

@@ -18,14 +18,33 @@ from core.config import settings
 # never written and no reply was sent at all.
 SQLITE_BUSY_TIMEOUT_SECONDS = 30
 
+
+def normalise_database_url(url: str) -> str:
+    """Point a bare PostgreSQL URL at psycopg 3, the only driver installed here.
+
+    Managed hosts - Render, Railway, Heroku, Fly - hand out `postgres://` or
+    `postgresql://`. SQLAlchemy reads a bare prefix as a request for psycopg2,
+    which this project does not ship, so the app would die at import with
+    ModuleNotFoundError before any log line explained why. Rewriting the prefix
+    keeps those URLs usable as given; one that already names its driver, such as
+    `postgresql+psycopg://` from compose.yaml, is left exactly as it is.
+    """
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+DATABASE_URL = normalise_database_url(settings.DATABASE_URL)
+
 # Engine configuration
 connect_args: dict[str, Any] = {}
-if settings.DATABASE_URL.startswith("sqlite"):
+if DATABASE_URL.startswith("sqlite"):
     connect_args["check_same_thread"] = False
     connect_args["timeout"] = SQLITE_BUSY_TIMEOUT_SECONDS
 
 engine = create_engine(
-    settings.DATABASE_URL,
+    DATABASE_URL,
     connect_args=connect_args,
     echo=settings.DEBUG,
 )

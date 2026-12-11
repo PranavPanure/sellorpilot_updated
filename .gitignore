@@ -6,6 +6,7 @@ __pycache__/
 
 # Environment variables & secrets (NEVER commit secrets)
 .env*
+deploy-secrets.local.txt
 *.env
 !.env.example
 !.env.staging.example

@@ -13,6 +13,11 @@ COPY --chown=sellerpilot:sellerpilot . .
 RUN chmod 0555 /app/docker-entrypoint.sh
 USER sellerpilot
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)" || exit 1
+# Managed hosts pick the port and pass it in; compose sets PORT=8000 itself, so
+# the default keeps that unchanged. /health is the probe rather than
+# /health/ready, which under APP_ENV=production answers 503 until every
+# integration is configured - correct for a release gate, fatal for a liveness
+# check, since the container would be killed for being incompletely set up.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3   CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8000')+'/health', timeout=4)" || exit 1
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

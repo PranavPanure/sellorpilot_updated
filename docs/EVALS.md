@@ -1,7 +1,7 @@
 # SellerPilot Commerce Agent Evaluation Report
 
 **Run Status**: `PASSED`  
-**Last Evaluated**: `2026-12-10T21:37:40Z`  
+**Last Evaluated**: `2026-12-11T17:44:41Z`  
 **Transcripts Evaluated**: `54`  
 **Evaluation Mode**: Offline Replay / Nightly Live Refresh
 

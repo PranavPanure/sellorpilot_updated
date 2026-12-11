@@ -342,22 +342,30 @@ def llm_status(_seller: None = Depends(require_seller_access)) -> dict:
             "gemini_configured": bool(settings.GEMINI_API_KEY)}
 
 
+# Deployed environments keep normal caching; only a developer's own machine
+# serves the workspace uncached. Staging is a real deployment over the network,
+# often on a free plan that sleeps, so re-fetching every asset on every page
+# load there would cost latency to solve a problem nobody has on a remote host.
+CACHING_ENVIRONMENTS = ("production", "staging")
+
+
 class DevNoCacheStaticFiles(StaticFiles):
     """Serve the workspace without browser caching while developing.
 
     A cached stylesheet makes an edit look like it never happened: the browser
-    keeps the old file and the workspace renders as it did before. Production
-    keeps normal caching, where versioned asset links handle the invalidation.
+    keeps the old file and the workspace renders as it did before. Deployed
+    environments keep normal caching, where versioned asset links handle the
+    invalidation.
     """
 
     def is_not_modified(self, response_headers, request_headers) -> bool:
-        if settings.APP_ENV != "production":
+        if settings.APP_ENV not in CACHING_ENVIRONMENTS:
             return False
         return super().is_not_modified(response_headers, request_headers)
 
     def file_response(self, *args, **kwargs):
         response = super().file_response(*args, **kwargs)
-        if settings.APP_ENV != "production":
+        if settings.APP_ENV not in CACHING_ENVIRONMENTS:
             response.headers["Cache-Control"] = "no-store, must-revalidate"
         return response
 

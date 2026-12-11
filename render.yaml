@@ -1,0 +1,84 @@
+# Render Blueprint for SellerPilot AI.
+#
+# One web service, one Postgres, one Redis. There is deliberately no separate
+# worker service: RUN_BACKGROUND_WORKERS runs the order-expiry, outbox, agent
+# and webhook loops inside the web process, which is what the free tier allows.
+# Split them out (type: worker, command python -m api.worker, with
+# RUN_BACKGROUND_WORKERS false here) once this runs on a paid plan.
+#
+# APP_ENV is staging, not production, and that is on purpose. Production refuses
+# to boot without ANTHROPIC_API_KEY, META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN
+# and METRICS_TOKEN (core/config.py validate_production), and its readiness probe
+# answers 503 until Meta, Razorpay, Shiprocket and object storage are all
+# configured. Staging asks for the three secrets this deployment actually has and
+# is honest about what it is.
+
+services:
+  # Redis backs the webhook queue, its dead-letter queue and rate limiting.
+  # An empty ipAllowList keeps it reachable only from inside Render.
+  - type: redis
+    name: sellerpilot-redis
+    plan: free
+    region: singapore
+    ipAllowList: []
+
+  - type: web
+    name: sellerpilot
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: USE_MOCKS
+        value: "false"
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: RUN_BACKGROUND_WORKERS
+        value: "true"
+      - key: HOST
+        value: 0.0.0.0
+
+      # Postgres and Redis are wired by Render. The database URL arrives without
+      # a driver; db/base.py points it at psycopg 3, the only one installed.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sellerpilot-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: sellerpilot-redis
+          type: redis
+          property: connectionString
+      - key: RATE_LIMIT_STORAGE_URI
+        fromService:
+          name: sellerpilot-redis
+          type: redis
+          property: connectionString
+
+      # Set these in the Render dashboard; they never belong in this file.
+      # Generate the two Fernet keys once and keep them safe - change either one
+      # later and everything already encrypted with it becomes unreadable.
+      - key: TENANT_ENCRYPTION_KEY
+        sync: false
+      - key: PII_ENCRYPTION_KEY
+        sync: false
+      - key: PLATFORM_ADMIN_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      # Your own https://<service>.onrender.com, known only after the first deploy.
+      - key: API_BASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+
+databases:
+  - name: sellerpilot-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "16"

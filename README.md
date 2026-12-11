@@ -122,6 +122,14 @@ Key areas to explore in the workspace:
 - Platform-level configuration such as Anthropic key, Meta app secret / webhook verification token, storage provider, and encryption keys remains in the environment.
 - Products accept open-text category and product attributes; SellerPilot does not constrain the catalog to jewelry or another vertical.
 
+## Deploying
+
+To put a staging instance on the internet - so Telegram and Razorpay webhooks can
+reach it - follow [docs/DEPLOY_RENDER.md](docs/DEPLOY_RENDER.md), which uses the
+[`render.yaml`](render.yaml) blueprint in this repository. Read its first section
+before anything else: `APP_ENV=production` will not boot without Anthropic, Meta
+and metrics secrets, so a staging deployment is the right starting point.
+
 ## Production setup
 
 1. Set `APP_ENV=production`, `USE_MOCKS=false`, `DEBUG=false`, a production PostgreSQL URL, platform admin token and strong Fernet keys.
