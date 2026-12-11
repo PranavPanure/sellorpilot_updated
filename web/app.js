@@ -301,11 +301,51 @@ async function loadOrders(offset = 0) {
     $('#orders-more').classList.toggle('hidden', rows.length < 50);
   } catch (error) { $('#orders-list').innerHTML = `<p class="empty-state">${escapeHtml(error.message)}</p>`; }
 }
+/* Accepting customer payments.
+   The whole payment path already exists on the server - a payment link is
+   created at checkout, the UPI link goes out in the chat, and a signed webhook
+   marks the order paid. It stays dormant until a seller's own Razorpay keys are
+   stored, and there was no way to store them short of editing a file by hand.
+   The keys live encrypted in tenant settings; the API only ever reports whether
+   each one is set, never its value, so nothing secret comes back to this page. */
+function paymentsWebhookUrl() {
+  return `${window.location.origin}/orders/webhook/razorpay`;
+}
+async function loadPaymentsStatus() {
+  const pill = $('#payments-status');
+  const urlNode = $('#payments-webhook-url');
+  if (urlNode) urlNode.textContent = paymentsWebhookUrl();
+  if (!pill) return;
+  try {
+    const data = await api('/tenant/settings');
+    const set = data.configured || {};
+    const keys = Boolean(set.razorpay_key_id && set.razorpay_key_secret);
+    const hook = Boolean(set.razorpay_webhook_secret);
+    if (keys && hook) {
+      pill.className = 'status-pill active';
+      pill.textContent = 'Connected';
+      $('#payments-hint').textContent = 'Customers are sent a payment link when they confirm an order.';
+    } else if (keys) {
+      pill.className = 'status-pill past_due';
+      pill.textContent = 'Webhook secret missing';
+      $('#payments-hint').textContent = 'Add the webhook secret - without it a payment cannot be verified.';
+    } else {
+      pill.className = 'status-pill cancelled';
+      pill.textContent = 'Not connected';
+      $('#payments-hint').textContent = '';
+    }
+  } catch (error) {
+    pill.className = 'status-pill cancelled';
+    pill.textContent = 'Status unavailable';
+  }
+}
+
 async function loadBilling() {
   if (!state.sellerConnected) {
     toast('Connect seller access to view subscription and billing details.');
     return;
   }
+  loadPaymentsStatus();
   try {
     const [summary, plansData] = await Promise.all([
       api('/billing/subscription'),
@@ -836,6 +876,45 @@ function bind() {
   $$('.auth-tab').forEach(tab => tab.addEventListener('click',() => setAuthMode(tab.dataset.authMode)));
   $('#logout-button').addEventListener('click',async () => { try { await api('/auth/logout',{method:'POST'}); } catch {} state.sellerConnected=false; state.seller=null; toast('You have signed out.'); await loadOverview(); });
   $('#onboarding-test-llm').addEventListener('click',event => checkLLM(event.currentTarget));
+  $('#payments-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = {};
+    for (const field of ['razorpay_key_id', 'razorpay_key_secret', 'razorpay_webhook_secret']) {
+      const value = form.elements[field].value.trim();
+      if (value) values[field] = value;
+    }
+    if (!Object.keys(values).length) return toast('Enter at least one value to save.');
+    if (values.razorpay_key_id && !values.razorpay_key_secret) {
+      return toast('A Key ID needs its Key Secret, or the pair cannot authenticate.');
+    }
+    const button = form.querySelector('button[type=submit]');
+    button.disabled = true;
+    const label = button.textContent;
+    button.textContent = 'Saving…';
+    try {
+      await api('/tenant/settings', { method: 'PUT', body: JSON.stringify({ settings: values }) });
+      // The values are stored encrypted and never returned, so clearing the
+      // fields is honest: what is on screen is no longer what is saved.
+      form.reset();
+      toast('Payment keys saved. They are encrypted and will not be shown again.');
+      await loadPaymentsStatus();
+    } catch (error) {
+      toast(error.message || 'Could not save the payment keys.');
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  });
+  $('#copy-webhook-url')?.addEventListener('click', async event => {
+    try {
+      await navigator.clipboard.writeText(paymentsWebhookUrl());
+      const button = event.currentTarget;
+      const label = button.textContent;
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = label; }, 1600);
+    } catch { toast(paymentsWebhookUrl()); }
+  });
   $('#save-brand-voice').addEventListener('click',async () => { const examples=$('#brand-voice-input').value.trim(); if(!examples) return toast('Paste at least one example caption first.'); try { await api('/tenant/settings',{method:'PUT',body:JSON.stringify({settings:{brand_voice_captions:examples}})}); toast('Brand voice examples saved securely.'); } catch(error) { toast(error.message); } });
   $('#catalog-import-file').addEventListener('change',async event => { const file=event.target.files[0]; if(!file)return; const body=new FormData(); body.append('file',file); try { const result=await api('/inventory/products/import',{method:'POST',body}); toast(`Imported ${result.imported} catalog items.`); await loadStock(); } catch(error) { toast(error.message); } finally { event.target.value=''; } });
   $('#catalog-export').addEventListener('click',async () => { try { const csrf=document.cookie.split('; ').find(value=>value.startsWith('seller_csrf='))?.split('=').slice(1).join('='); const response=await fetch('/inventory/products/export.csv',{headers:{'X-Tenant-ID':state.tenantId,...(csrf?{'X-CSRF-Token':decodeURIComponent(csrf)}:{})},credentials:'same-origin'}); if(!response.ok) throw new Error('Could not export catalog.'); const blob=await response.blob(); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='sellerpilot-catalog.csv'; a.click(); URL.revokeObjectURL(url); } catch(error) { toast(error.message); } });
@@ -887,6 +966,17 @@ function bind() {
   });
   $('#btn-close-notes')?.addEventListener('click', () => {
     $('#notes-drawer')?.classList.add('hidden');
+  });
+  // Clears the reading pane only. The customer's history stays stored, because
+  // there is no endpoint that deletes it and a seller clearing their screen is
+  // not asking to lose the record - reopening the thread brings it all back.
+  $('#btn-clear-chat')?.addEventListener('click', () => {
+    const log = $('#chat-log');
+    if (!log) return;
+    log.innerHTML = '<div class="chat-welcome"><span>\u2301</span><h3>Cleared from your screen.</h3>'
+      + '<p>The conversation is still saved. Open the thread again to read it.</p></div>';
+    $('#chat-status').textContent = 'Chat cleared from view';
+    toast('Chat cleared from your screen. The stored history is untouched.');
   });
   $('#note-form')?.addEventListener('submit', async event => {
     event.preventDefault();

@@ -682,3 +682,55 @@ button.service-pill:disabled{cursor:progress;opacity:.7}
 .analytics-card .ch-badge,.analytics-card .product-rank-badge,
 .escalation-row-head span,.funnel-row-head span,
 .billing-card li,.billing-card .meter-header span{font-size:var(--ws-micro)}
+
+/* The inbox toolbar squeezed its buttons until the labels broke across three
+   lines ("Take / Over / (Pause Bot)"). Let the row wrap as whole controls
+   instead, and keep each label on one line. */
+.inbox-toolbar{flex-wrap:wrap;gap:var(--gap-tight) var(--gap-unit);align-items:center}
+.inbox-toolbar-left,.inbox-toolbar-right{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.inbox-toolbar-right{margin-left:auto}
+.inbox-toolbar .button{white-space:nowrap;min-height:38px}
+.inbox-toolbar .badge{white-space:nowrap}
+#btn-clear-chat{margin-left:2px}
+
+/* ============================================================================
+   Accept customer payments
+   ----------------------------------------------------------------------------
+   The one card that stands between a reserved order and a paid one, so it sits
+   above the subscription and carries its state in the heading rather than in a
+   line of prose a seller has to find.
+   ========================================================================== */
+
+.payments-card{
+  background:#fff;border:1px solid var(--line);border-left:3px solid var(--signal-face);
+  padding:var(--gap-wide);margin-bottom:var(--gap-unit)}
+.payments-head{
+  display:flex;justify-content:space-between;align-items:flex-start;
+  gap:var(--gap-unit);flex-wrap:wrap}
+.payments-head h2{font:700 var(--ws-h2)/1.2 var(--display);letter-spacing:-.03em;margin:2px 0 0}
+.payments-lede{
+  font-size:var(--ws-body);line-height:1.65;color:#5d5f57;
+  max-width:70ch;margin:var(--gap-tight) 0 var(--gap-wide)}
+
+.payments-form{display:grid;gap:var(--gap-unit)}
+.payments-form label{display:grid;gap:7px;font:600 var(--ws-small)/1.3 var(--sans);color:#3a3c35}
+.payments-form input{
+  border:1px solid var(--line);background:#fcfcfa;padding:11px 12px;
+  font:400 var(--ws-body)/1.4 var(--sans);min-height:44px;border-radius:3px}
+.payments-form input:focus-visible{
+  outline:2px solid var(--ws-focus);outline-offset:1px;background:#fff}
+.payments-form label small{font:400 12px/1.5 var(--sans);color:#7a7c73}
+.payments-actions{display:flex;align-items:center;gap:var(--gap-unit);flex-wrap:wrap}
+.payments-hint{font-size:var(--ws-small);color:var(--signal-face)}
+
+.payments-webhook{
+  margin-top:var(--gap-wide);padding-top:var(--gap-unit);border-top:1px solid var(--line)}
+.payments-webhook b{font-size:var(--ws-strong);display:block;margin-bottom:6px}
+.payments-webhook p{font-size:var(--ws-small);line-height:1.6;color:#6c6e65;max-width:70ch;margin:0 0 var(--gap-tight)}
+.payments-webhook code{
+  font:400 13px var(--mono);background:var(--stone-skin);
+  border:1px solid var(--stone-edge);border-radius:2px;padding:2px 6px}
+.payments-url{display:flex;align-items:center;gap:var(--gap-tight);flex-wrap:wrap;margin:var(--gap-tight) 0}
+.payments-url code{padding:9px 12px;word-break:break-all}
+.payments-webhook p.payments-note{color:var(--warm-face)}
+@media(max-width:700px){.payments-card{padding:var(--gap-unit)}}
