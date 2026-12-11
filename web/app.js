@@ -18,8 +18,12 @@ async function api(path, options = {}) {
   const reqId = response.headers.get('x-request-id') || response.headers.get('X-Request-ID') || '';
   const statusNote = `(status: ${response.status}${reqId ? ', request ID: ' + reqId : ''})`;
 
+  // Captured before the 401 branch clears it, so both messages below can tell
+  // "your session ran out" apart from "you were never signed in". They are very
+  // different things to read on your first visit.
+  const hadSession = state.sellerConnected;
   if (response.status === 401) {
-    const wasConnected = state.sellerConnected;
+    const wasConnected = hadSession;
     state.sellerConnected = false;
     state.seller = null;
     if (SELLER_ONLY_PANELS.includes(state.activePanel)) {
@@ -33,7 +37,9 @@ async function api(path, options = {}) {
   if (!response.ok) {
     let msg = 'The request could not be completed.';
     if (response.status === 401) {
-      throw new Error('Your session has expired. Please log in again to see this.');
+      throw new Error(hadSession
+        ? 'Your session has expired. Please log in again to see this.'
+        : 'Log in to see this.');
     }
     if (response.status === 503) {
       msg = 'Service initializing or temporarily unavailable. Please retry shortly.';
