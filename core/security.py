@@ -30,6 +30,23 @@ def authenticate_tenant(db: Session, tenant_id: str, supplied: str) -> bool:
     return False
 
 
+def renew_session(db: Session, session: AuthSessionORM) -> None:
+    """Slide a live session forward as it is used, under a fixed ceiling.
+
+    Without this a session died a fixed time after login however hard you were
+    working. The ceiling is measured from created_at, so a stolen cookie cannot
+    be kept alive indefinitely just by using it.
+    """
+    now = utcnow()
+    ceiling = session.created_at + timedelta(hours=settings.SESSION_MAX_HOURS)
+    target = min(now + timedelta(minutes=settings.SESSION_IDLE_MINUTES), ceiling)
+    if (target - session.expires_at).total_seconds() < settings.SESSION_RENEW_AFTER_SECONDS:
+        return
+    session.expires_at = target
+    db.add(session)
+    db.commit()
+
+
 def require_seller_access(
     request: Request,
     authorization: str | None = Header(default=None),
@@ -57,6 +74,7 @@ def require_seller_access(
                     raise HTTPException(status_code=403, detail="CSRF token is missing or invalid.")
             membership = db.query(MembershipORM).filter_by(tenant_id=tenant_id, user_id=session.user_id).first()
             if membership and membership.role in {"owner", "admin", "staff", "member", "viewer"}:
+                renew_session(db, session)
                 request.state.seller = {"tenant_id": tenant_id, "user_id": session.user_id,
                                         "role": membership.role, "auth_type": "session"}
                 return request.state.seller
@@ -159,7 +177,8 @@ def create_auth_session(db: Session, *, tenant_id: str, user_id: int) -> tuple[s
     csrf = new_session_secret()
     session = AuthSessionORM(
         id=secrets.token_hex(24), token_hash=_digest(token), csrf_hash=_digest(csrf),
-        tenant_id=tenant_id, user_id=user_id, expires_at=utcnow() + timedelta(minutes=45),
+        tenant_id=tenant_id, user_id=user_id,
+        expires_at=utcnow() + timedelta(minutes=settings.SESSION_IDLE_MINUTES),
     )
     db.add(session)
     return token, csrf, session

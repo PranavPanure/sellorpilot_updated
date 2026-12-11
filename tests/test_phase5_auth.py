@@ -1,5 +1,7 @@
 """Phase 5 account and browser-session security regression coverage."""
 import hashlib
+
+import pytest
 import secrets
 import uuid
 
@@ -8,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from core.config import settings
 from core.passwords import hash_password, verify_password
 from core.security import create_auth_session
 from db.base import Base
@@ -38,7 +41,12 @@ def test_browser_session_stores_only_hashed_secrets_and_expires():
         assert csrf not in persisted.csrf_hash
         assert persisted.token_hash == hashlib.sha256(token.encode()).hexdigest()
         assert persisted.csrf_hash == hashlib.sha256(csrf.encode()).hexdigest()
-        assert 44 * 60 <= (persisted.expires_at - persisted.created_at).total_seconds() <= 46 * 60
+        # The window is configurable now; what matters is that one is set and that
+        # it is long enough not to interrupt ordinary work. It used to be a flat 45
+        # minutes from login with no renewal, which logged sellers out mid-task.
+        window = (persisted.expires_at - persisted.created_at).total_seconds()
+        assert window == pytest.approx(settings.SESSION_IDLE_MINUTES * 60, abs=60)
+        assert window > 0, "a session with no expiry is a session that never ends"
         assert session.tenant_id == "store-a"
     engine.dispose()
 

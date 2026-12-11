@@ -25,6 +25,15 @@ class Settings(BaseSettings):
     APP_ENV: str = "production"
     USE_MOCKS: bool = False
     DATABASE_URL: str = "sqlite:///./sellerpilot_app.db"
+    # A seller session used to last 45 minutes from login and was never renewed,
+    # so an hour of work ended in a forced re-login however busy you were. It is
+    # now an idle timeout that slides while you work, under a hard cap counted
+    # from login that no amount of activity extends.
+    SESSION_IDLE_MINUTES: int = 720
+    SESSION_MAX_HOURS: int = 168
+    # Renewing on literally every request would write to the database constantly.
+    SESSION_RENEW_AFTER_SECONDS: int = 60
+
     API_BASE_URL: str = "http://localhost:8000"
     HOST: str = "0.0.0.0"
     PORT: int = 8000
