@@ -130,6 +130,24 @@ its own.
 
 ## If it will not start
 
+### `value too long for type character varying(32)` during migrations
+
+Alembic creates `alembic_version.version_num` as `VARCHAR(32)` and offers no
+option to widen it. This project has a 45-character revision id, which SQLite
+accepts (it ignores declared lengths) and PostgreSQL rejects. The deploy dies on
+`alembic upgrade head`, before the app that would explain it ever starts.
+
+`db.base.ensure_version_table_width()` pre-creates the table at `VARCHAR(255)`,
+so Alembic reuses it instead of making a narrow one. It is called from
+`alembic/env.py`, which is on the path the container actually runs
+(`python -m alembic upgrade head`) as well as from `init_db()`. If this error
+comes back, check that call is still there; `tests/test_migration_version_width.py`
+covers it.
+
+A failed upgrade rolls back whole, so the database is left on the previous
+revision rather than half-migrated. Redeploying after the fix is enough - there
+is nothing to clean up by hand.
+
 Read the logs first - the app says what is missing rather than failing silently.
 
 | What you see | What it means |
