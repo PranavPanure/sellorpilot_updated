@@ -39,8 +39,11 @@ metrics token are all genuinely configured. Not before.
 ### 1. Create the blueprint
 
 Render Dashboard → **New** → **Blueprint** → pick your repository. Render reads
-`render.yaml` and proposes `sellerpilot` (web), `sellerpilot-db` (Postgres 16)
-and `sellerpilot-redis`. Apply it.
+`render.yaml` and proposes three resources: `sellerpilot` (web),
+`sellerpilot-db` (Postgres 16) and `sellerpilot-redis` (Key Value). Apply it.
+
+A workspace gets one free Key Value instance. If you already have one, this
+apply will fail until you remove it or move this one to a paid plan.
 
 The first deploy fails. That is expected: the secrets are not set yet.
 
@@ -112,8 +115,14 @@ its own.
   wake. The first Telegram message after a quiet spell is slow; the ones after it
   are not. Background loops - order expiry, the outbox, the webhook queue - only
   run while the service is awake, so an unpaid order may expire late.
-- **Free Postgres is deleted after 30 days.** Fine for a demo, not for anything
-  you want to keep. Back it up or move to a paid plan before then.
+- **Free Postgres expires 30 days after it is created**, then sits in a 14-day
+  grace period before Render deletes it and everything in it. Fine for a demo,
+  not for anything you want to keep. Diarise it, back it up, or move to a paid
+  plan before the clock runs out.
+- **Free Key Value is in-memory only** - a restart empties it. `core/queue.py`
+  falls back to an in-process queue when Redis is unreachable, so nothing
+  breaks, but a webhook still waiting to be retried is lost when the instance
+  cycles. Acceptable for a demo, not for real orders.
 - **No separate worker.** `RUN_BACKGROUND_WORKERS=true` runs the loops inside the
   web process. On a paid plan, split them: add a `type: worker` service running
   `python -m api.worker` and set `RUN_BACKGROUND_WORKERS=false` on the web
