@@ -734,3 +734,19 @@ button.service-pill:disabled{cursor:progress;opacity:.7}
 .payments-url code{padding:9px 12px;word-break:break-all}
 .payments-webhook p.payments-note{color:var(--warm-face)}
 @media(max-width:700px){.payments-card{padding:var(--gap-unit)}}
+
+/* ---- Payment page -------------------------------------------------------
+   Standalone so Razorpay's button can have the looser policy it needs
+   without that relaxation reaching the workspace. */
+.pay-page{background:var(--paper);color:var(--ink);min-height:100vh;margin:0;
+  font-family:'DM Sans',system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:var(--gap-wide)}
+.pay-shell{width:min(560px,100%);display:flex;flex-direction:column;gap:var(--gap-unit)}
+.pay-back{color:var(--muted);text-decoration:none;font-size:var(--ws-small);align-self:flex-start}
+.pay-back:hover{color:var(--ink)}
+.pay-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:var(--gap-room)}
+.pay-card h1{font-family:'Manrope',system-ui,sans-serif;font-size:1.5rem;line-height:1.2;margin:var(--gap-hair) 0 var(--gap-tight)}
+.pay-lede{color:var(--muted);font-size:var(--ws-small);line-height:1.55;margin:0 0 var(--gap-wide)}
+.razorpay-button-host{min-height:48px;display:flex;align-items:center}
+.pay-note{margin:var(--gap-wide) 0 0;padding-top:var(--gap-unit);border-top:1px solid var(--line);
+  color:var(--warm-face);font-size:var(--ws-small);line-height:1.55}
+.pay-foot{color:var(--muted);font-size:var(--ws-micro);line-height:1.5;margin:0}

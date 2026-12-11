@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pay for your plan — SellerPilot AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="pay-page">
+  <main class="pay-shell">
+    <a class="pay-back" href="/#workspace">← Back to your workspace</a>
+    <section class="pay-card">
+      <p class="eyebrow">PAY FOR YOUR PLAN</p>
+      <h1>Pay by card, UPI or netbanking</h1>
+      <p class="pay-lede">
+        The button below opens Razorpay's own secure checkout. Your card details
+        go to Razorpay directly — they are never sent to, or stored by,
+        SellerPilot.
+      </p>
+      <form class="razorpay-button-host">
+        <script src="https://checkout.razorpay.com/v1/payment-button.js" data-payment_button_id="pl_UApfN2zJRwuT4T" async></script>
+      </form>
+      <p class="pay-note">
+        Paying here does not change your plan by itself. This button is not yet
+        linked to the plans in your workspace, so send us the payment reference
+        Razorpay gives you and we will move you across.
+      </p>
+    </section>
+    <p class="pay-foot">
+      This page is kept separate from your workspace on purpose: Razorpay's
+      button needs a looser security policy than the rest of the app, and
+      confining it here keeps that relaxation away from your customer
+      conversations.
+    </p>
+  </main>
+</body>
+</html>

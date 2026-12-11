@@ -12,6 +12,39 @@ from db.tenant_scope import current_tenant_id
 logger = logging.getLogger(__name__)
 
 
+# Razorpay's hosted payment button is loaded from their CDN and its script calls
+# eval(). 'unsafe-eval' cannot be scoped to one origin - granting it re-enables
+# eval() and new Function() for *every* script on the page - so it is confined to
+# the standalone payment page, which renders nothing a customer supplied. The
+# workspace, which does render customer chat, keeps the strict policy.
+# Both spellings are needed: a CSP wildcard matches subdomains only, so
+# "*.razorpay.com" does not cover the apex, which checkout actually frames.
+RAZORPAY_ORIGIN = "https://razorpay.com https://*.razorpay.com"
+PAYMENT_PAGE_PATHS = frozenset({"/pay", "/pay/", "/pay.html"})
+
+_CSP_SHARED = (
+    "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+    "img-src 'self' data: https:; font-src 'self' data: https://fonts.gstatic.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+)
+
+CSP_STRICT = (
+    _CSP_SHARED + "form-action 'self'; connect-src 'self'; script-src 'self'"
+).encode()
+
+CSP_PAYMENT_PAGE = (
+    _CSP_SHARED
+    + f"form-action 'self' {RAZORPAY_ORIGIN}; connect-src 'self' {RAZORPAY_ORIGIN}; "
+    + f"frame-src {RAZORPAY_ORIGIN}; child-src {RAZORPAY_ORIGIN}; "
+    + f"script-src 'self' 'unsafe-eval' {RAZORPAY_ORIGIN}"
+).encode()
+
+
+def csp_for_path(path: str) -> bytes:
+    """The payment page needs Razorpay and eval; nothing else does."""
+    return CSP_PAYMENT_PAGE if path in PAYMENT_PAGE_PATHS else CSP_STRICT
+
+
 class RequestSecurityMiddleware:
     """Bound request memory use and add security headers to every HTTP response."""
 
@@ -89,11 +122,7 @@ class RequestSecurityMiddleware:
                 security_headers = {
                     b"x-content-type-options": b"nosniff",
                     b"referrer-policy": b"strict-origin-when-cross-origin",
-                    b"content-security-policy": (
-                        b"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
-                        b"form-action 'self'; img-src 'self' data: https:; font-src 'self' data: https://fonts.gstatic.com; "
-                        b"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'"
-                    ),
+                    b"content-security-policy": csp_for_path(scope.get("path", "")),
                 }
                 for key, value in security_headers.items():
                     if key not in existing:
