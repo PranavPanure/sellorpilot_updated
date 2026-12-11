@@ -340,6 +340,19 @@ class ClaudeClient:
 # Gemini's response_schema accepts only a subset of JSON Schema. Pydantic emits keys it
 # rejects outright - notably "title" on every model and field, plus "default" - raising
 # "ValueError: Unknown field for Schema: title" and failing every structured call.
+# Gemini rejects a deadline under ten seconds outright - 400 INVALID_ARGUMENT,
+# "Manually set deadline 8s is too short", in about a tenth of a second. A
+# too-eager timeout therefore does not shorten the wait, it removes the answer:
+# every generation fails and only the fallback ever replies. The configured
+# value is raised to this floor rather than passed through and rejected.
+GEMINI_MIN_DEADLINE_SECONDS = 10
+
+
+def gemini_deadline_ms() -> int:
+    """The request deadline to send, never below what Gemini will accept."""
+    return int(max(settings.GEMINI_TIMEOUT_SECONDS, GEMINI_MIN_DEADLINE_SECONDS) * 1000)
+
+
 _GEMINI_SCHEMA_KEYS = frozenset({
     "type", "format", "description", "nullable", "enum",
     "items", "properties", "required", "maxItems", "minItems",
@@ -406,7 +419,7 @@ class GeminiClient:
                 self._client = genai.Client(
                     api_key=self.api_key,
                     http_options=genai_types.HttpOptions(
-                        timeout=int(settings.GEMINI_TIMEOUT_SECONDS * 1000),
+                        timeout=gemini_deadline_ms(),
                         retry_options=genai_types.HttpRetryOptions(
                             attempts=settings.GEMINI_MAX_ATTEMPTS,
                         ),

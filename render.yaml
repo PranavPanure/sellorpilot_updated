@@ -38,6 +38,11 @@ services:
     envVars:
       - key: APP_ENV
         value: staging
+      # Without this the deployment silently falls back to the code default,
+      # which is an older model than the one developers run locally. A model a
+      # key cannot use fails every generation request at runtime, not at boot.
+      - key: GEMINI_MODEL
+        sync: false
       - key: USE_MOCKS
         value: "false"
       - key: RUN_MIGRATIONS

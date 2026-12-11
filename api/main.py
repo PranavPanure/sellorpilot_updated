@@ -175,7 +175,14 @@ async def safe_rate_limit_error(request: Request, exc: RateLimitExceeded) -> JSO
 @app.exception_handler(StarletteHTTPException)
 async def safe_http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     detail: str | dict[str, object]
-    if exc.status_code >= 500:
+    if exc.status_code == 503 and isinstance(exc.detail, str) and exc.detail:
+        # 503s are raised by this codebase with copy meant for the reader -
+        # "Product image storage is not configured", and the like. Hiding them
+        # behind a generic apology leaves people guessing at a setting they
+        # could have fixed in a minute. Other 5xx stay opaque: those carry
+        # exception text that may describe internals.
+        message, detail = exc.detail, exc.detail
+    elif exc.status_code >= 500:
         message, detail = "The service could not complete the request.", "The service could not complete the request."
     elif isinstance(exc.detail, str):
         message, detail = exc.detail, exc.detail

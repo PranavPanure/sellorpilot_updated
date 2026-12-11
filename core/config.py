@@ -70,7 +70,9 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-1.5-flash"
     # A chat turn waits on this call. When Gemini is throttling, retrying for half a
     # minute reads as a dead bot, so give up quickly and route deterministically.
-    GEMINI_TIMEOUT_SECONDS: float = 8
+    # Ten is Gemini's minimum accepted deadline; anything lower is rejected
+    # outright rather than simply timing out sooner. core.llm floors it too.
+    GEMINI_TIMEOUT_SECONDS: float = 10
     GEMINI_MAX_ATTEMPTS: int = 2
     STORE_CHECKOUT_URL: str = ""
     BRAND_VOICE_CAPTIONS_PATH: str = ""

@@ -19,6 +19,7 @@ from agents.content.agent import ContentAgent
 from agents.content.brand_voice import BrandVoiceAnalyzer
 from agents.inventory.service import SQLiteInventoryService
 from core.interfaces import ContentService, InventoryService
+from core.llm import LLMUnavailableError
 from core.schemas import BrandVoiceProfile, CaptionRequest
 from core.security import require_seller_access
 from core.time import utcnow
@@ -136,8 +137,17 @@ def create_product_caption(
         extra_notes=payload.extra_notes,
     )
 
-    # 3. Generate caption via ContentService
-    result = content_service.generate_caption(caption_req)
+    # 3. Generate caption via ContentService.
+    # An unreachable or misconfigured model used to escape as a bare 500 -
+    # "An unexpected error occurred" - which says nothing about the model
+    # setting that actually needs attention.
+    try:
+        result = content_service.generate_caption(caption_req)
+    except LLMUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The AI model did not answer. Check the server log for the provider error behind it.",
+        ) from exc
     paths = list(dict.fromkeys(([payload.image_path] if payload.image_path else []) + payload.image_paths))[:5]
     draft = CaptionDraftORM(product_id=product.id, caption=result.caption,
         hashtags_json=json.dumps(result.hashtags), image_paths_json=json.dumps(paths), status="draft")
