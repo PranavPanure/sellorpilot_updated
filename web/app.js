@@ -8,6 +8,18 @@ state.authMode = 'login'; state.seller = null;
 const SELLER_ONLY_PANELS = ['inbox', 'analytics', 'stock', 'social', 'orders', 'billing'];
 $('#tenant-id').value = state.tenantId === 'default' ? '' : state.tenantId;
 const currency = value => new Intl.NumberFormat(state.locale, { style: 'currency', currency: state.currency, maximumFractionDigits: 2 }).format(Number(value || 0));
+// Quantities were printed raw, so a five-figure stock read as "99999" beside
+// prices that were grouped. Group them the same way.
+const count = value => new Intl.NumberFormat(state.locale).format(Number(value || 0));
+/* Stock had two states, so nothing in stock and nothing left looked alike:
+   quantity 0 fell into "RESTOCK SOON" along with a genuine low run. Out of
+   stock is a different decision for a seller, so it says so. */
+function stockState(quantity, threshold) {
+  const qty = Number(quantity || 0);
+  if (qty <= 0) return { tone: 'out', label: 'OUT OF STOCK' };
+  if (qty <= Number(threshold || 0)) return { tone: 'low', label: 'RESTOCK SOON' };
+  return { tone: '', label: 'IN STOCK' };
+}
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
 async function api(path, options = {}) {
@@ -248,6 +260,57 @@ async function loadProducts(offset = 0) {
     return state.products;
   } catch (error) { $('#caption-product').innerHTML = '<option value="">Connect your account to load products</option>'; throw error; }
 }
+/* A catalog of 34 products over nine categories does not read as a list you
+   scroll. These two controls filter the rows already rendered, so paging and
+   "Load more" keep working and no extra request is made per keystroke. */
+function syncCatalogCategories() {
+  const select = $('#stock-category');
+  if (!select) return;
+  const chosen = select.value;
+  const categories = [...new Set((state.products || []).map(row => row.category).filter(Boolean))].sort();
+  select.innerHTML = '<option value="">All categories</option>'
+    + categories.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
+  // Keep the seller's choice across a refresh, unless that category has gone.
+  if (chosen && categories.includes(chosen)) select.value = chosen;
+}
+
+function applyCatalogFilter() {
+  const table = $('#stock-table');
+  if (!table) return;
+  const term = ($('#stock-search')?.value || '').trim().toLowerCase();
+  const category = $('#stock-category')?.value || '';
+  const byId = new Map((state.products || []).map(row => [String(row.product_id || row.id), row]));
+
+  let shown = 0;
+  for (const node of $$('.stock-row', table)) {
+    const row = byId.get(node.dataset.productRow);
+    const haystack = `${row?.name || ''} ${row?.category || ''}`.toLowerCase();
+    const visible = (!term || haystack.includes(term)) && (!category || row?.category === category);
+    node.hidden = !visible;
+    if (visible) shown += 1;
+  }
+
+  const total = $$('.stock-row', table).length;
+  const label = $('#stock-result-count');
+  if (label) label.textContent = total ? (shown === total ? `${total} products` : `${shown} of ${total} products`) : '';
+
+  // An active filter that matches nothing must say so, or the screen just
+  // looks broken: an empty grid under a search box reads as a failed load.
+  let none = $('#stock-no-match');
+  if (!shown && total) {
+    if (!none) {
+      none = document.createElement('p');
+      none.id = 'stock-no-match';
+      none.className = 'empty-state';
+      table.after(none);
+    }
+    none.textContent = 'No product matches that search.';
+    none.hidden = false;
+  } else if (none) {
+    none.hidden = true;
+  }
+}
+
 async function loadStock(offset = 0) {
   try {
     state.offsets.products = offset;
@@ -289,8 +352,10 @@ async function loadStock(offset = 0) {
         $('#sync-instagram')?.click();
       });
     } else {
-      const rowsHtml = rows.map(row => `<article class="stock-row" data-product-row="${escapeHtml(row.product_id || row.id)}"><div class="stock-product-mark">${escapeHtml((row.category || 'P').trim().slice(0,1).toUpperCase())}</div><div class="stock-product-copy"><h3>${escapeHtml(row.name)}</h3><p>${escapeHtml(row.category)} · ${currency(row.price)}</p><button class="text-button" data-ig-product="${escapeHtml(row.product_id || row.id)}" data-ig-posted="${Boolean(row.posted_on_instagram)}">${row.posted_on_instagram ? 'Marked on Instagram' : 'Confirm posted'}</button><button class="text-button" data-product-edit>Edit details</button></div><span class="stock-count ${Number(row.quantity) <= Number(row.low_stock_threshold) ? 'low' : ''}">${Number(row.quantity)}<small>${Number(row.quantity) <= Number(row.low_stock_threshold) ? 'RESTOCK SOON' : 'IN STOCK'}</small></span></article>`).join('');
+      const rowsHtml = rows.map(row => `<article class="stock-row" data-product-row="${escapeHtml(row.product_id || row.id)}"><div class="stock-product-mark">${escapeHtml((row.category || 'P').trim().slice(0,1).toUpperCase())}</div><div class="stock-product-copy"><h3>${escapeHtml(row.name)}</h3><p>${escapeHtml(row.category)} · ${currency(row.price)}</p><button class="text-button" data-ig-product="${escapeHtml(row.product_id || row.id)}" data-ig-posted="${Boolean(row.posted_on_instagram)}">${row.posted_on_instagram ? 'Marked on Instagram' : 'Confirm posted'}</button><button class="text-button" data-product-edit>Edit details</button></div><span class="stock-count ${stockState(row.quantity, row.low_stock_threshold).tone}">${count(row.quantity)}<small>${stockState(row.quantity, row.low_stock_threshold).label}</small></span></article>`).join('');
       $('#stock-table').innerHTML = offset ? $('#stock-table').innerHTML + rowsHtml : rowsHtml;
+      syncCatalogCategories();
+      applyCatalogFilter();
     }
     $('#stock-more').classList.toggle('hidden', rows.length < 50);
     $('#caption-product').innerHTML = rows.length > 0 ? rows.map(row => `<option value="${escapeHtml(row.product_id || row.id)}">${escapeHtml(row.name)}</option>`).join('') : '<option value="">Your catalog is empty. Add a product first.</option>';
@@ -895,6 +960,8 @@ function bind() {
   $$('.auth-tab').forEach(tab => tab.addEventListener('click',() => setAuthMode(tab.dataset.authMode)));
   $('#logout-button').addEventListener('click',async () => { try { await api('/auth/logout',{method:'POST'}); } catch {} state.sellerConnected=false; state.seller=null; toast('You have signed out.'); await loadOverview(); });
   $('#onboarding-test-llm').addEventListener('click',event => checkLLM(event.currentTarget));
+  $('#stock-search')?.addEventListener('input', applyCatalogFilter);
+  $('#stock-category')?.addEventListener('change', applyCatalogFilter);
   $('#payments-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
