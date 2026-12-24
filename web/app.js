@@ -314,8 +314,14 @@ async function loadOrders(offset = 0) {
    stored, and there was no way to store them short of editing a file by hand.
    The keys live encrypted in tenant settings; the API only ever reports whether
    each one is set, never its value, so nothing secret comes back to this page. */
-function paymentsWebhookUrl() {
-  return `${window.location.origin}/orders/webhook/razorpay`;
+function paymentsWebhookUrl(tenantId) {
+  /* The route is mounted by routes_orders.webhook_router, whose prefix is
+     "/webhooks" - not "/orders". The tenant_id query parameter is what
+     api/middleware.py reads to pick the merchant whose stored webhook secret
+     verifies the signature; without it the request falls back to the default
+     tenant and a second merchant's payments fail the check with a 401. */
+  const tenant = tenantId || state.tenantId || 'default';
+  return `${window.location.origin}/webhooks/razorpay?tenant_id=${encodeURIComponent(tenant)}`;
 }
 async function loadPaymentsStatus() {
   const pill = $('#payments-status');
@@ -324,6 +330,9 @@ async function loadPaymentsStatus() {
   if (!pill) return;
   try {
     const data = await api('/tenant/settings');
+    // The authoritative tenant id comes back with the settings; state.tenantId is
+    // only what the seller typed at sign-in, so correct the pasted URL now.
+    if (urlNode && data.tenant_id) urlNode.textContent = paymentsWebhookUrl(data.tenant_id);
     const set = data.configured || {};
     const keys = Boolean(set.razorpay_key_id && set.razorpay_key_secret);
     const hook = Boolean(set.razorpay_webhook_secret);
