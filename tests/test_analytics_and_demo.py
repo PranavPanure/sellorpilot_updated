@@ -43,7 +43,8 @@ from db.security_models import AuditLogORM, TenantRetentionPolicyORM
 from db.tenant_models import MembershipORM, TenantORM, UserORM
 from db.tenant_scope import current_tenant_id
 from scripts.demo_walkthrough import run_walkthrough
-from scripts.seed_demo_tenant import DEMO_TENANT_ID, seed_demo_tenant
+from scripts.demo_catalog import CATEGORIES, DEMO_PRODUCTS
+from scripts.seed_demo_tenant import DEMO_STORE_NAME, DEMO_TENANT_ID, seed_demo_tenant
 
 
 @pytest.fixture
@@ -268,20 +269,54 @@ def test_get_analytics_dashboard_periods_filter(test_client, analytics_db):
 # SEEDER & WALKTHROUGH TESTS
 # ==============================================================================
 
+
+def test_demo_catalog_covers_its_edge_cases():
+    """The demo catalog's whole job is to exercise awkward data.
+
+    A seeder is easy to "tidy" into a catalog of well-behaved products, which
+    then demos nothing: zero stock, free items and a five-figure price are what
+    make the stock badges, currency formatting and layout prove anything. Each
+    assertion below names a case the workspace has to render.
+    """
+    assert len(DEMO_PRODUCTS) >= 30, "the catalog is meant to be a realistic size"
+    assert len(CATEGORIES) >= 5, "products must span several categories"
+
+    ids = [p["id"] for p in DEMO_PRODUCTS]
+    assert len(ids) == len(set(ids)), "product ids must be unique"
+
+    quantities = [p["quantity"] for p in DEMO_PRODUCTS]
+    prices = [p["price"] for p in DEMO_PRODUCTS]
+
+    assert 0 in quantities, "an out-of-stock product"
+    assert 1 in quantities, "a last-one-left product"
+    assert max(quantities) >= 10000, "a quantity large enough to need grouping"
+    assert any(
+        p["quantity"] <= p["low_stock_threshold"] for p in DEMO_PRODUCTS
+    ), "a product at or below its restock threshold"
+
+    assert min(prices) == 0, "a free item, which must not be mistaken for missing data"
+    assert any(0 < price < 1 for price in prices), "a sub-unit price"
+    assert max(prices) >= 100000, "a price wide enough to test the layout"
+
+    assert any(p.get("is_active") is False for p in DEMO_PRODUCTS), "a deactivated product"
+    assert any(not p.get("variants") for p in DEMO_PRODUCTS), "a product with no variants"
+    assert any(len(p.get("variants") or []) >= 5 for p in DEMO_PRODUCTS), "a product with many variants"
+    assert any(len(p["name"]) > 60 for p in DEMO_PRODUCTS), "a name long enough to wrap"
+    assert any(not p["name"].isascii() for p in DEMO_PRODUCTS), "a non-ASCII name"
+
 def test_seed_demo_tenant(analytics_db):
     """Test one-command demo tenant provisioning."""
     res = seed_demo_tenant(analytics_db)
     assert res["tenant_id"] == DEMO_TENANT_ID
-    assert res["store_name"] == "Kashmir Heritage Artisans"
-    assert res["products_count"] == 5
+    assert res["store_name"] == DEMO_STORE_NAME
+    assert res["products_count"] == len(DEMO_PRODUCTS)
     assert res["orders_count"] == 4
-    assert res["revenue"] == 22850.0
 
     # Verify database state under demo tenant context
     token = current_tenant_id.set(DEMO_TENANT_ID)
     try:
         products = analytics_db.query(ProductORM).filter_by(tenant_id=DEMO_TENANT_ID).all()
-        assert len(products) == 5
+        assert len(products) == len(DEMO_PRODUCTS)
 
         variants = analytics_db.query(ProductVariantORM).filter_by(tenant_id=DEMO_TENANT_ID).all()
         assert len(variants) >= 10

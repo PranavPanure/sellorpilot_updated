@@ -1,7 +1,7 @@
 """One-command demo tenant provisioner and seeder for SellerPilot AI.
 
-Creates 'kashmir-artisans' (Kashmir Heritage Artisans), a realistic luxury D2C brand:
-- Complete artisan catalog: Pashmina shawls, walnut wood boxes, organic saffron, Sozni silk stoles, papier-mâché lamps
+Creates 'admin' (SellerPilot Demo Store), a general merchandise shop:
+- 34 everyday products across nine categories, with deliberate stock and price edge cases
 - Product variants with per-variant stock, prices, SKUs, and descriptions
 - Pre-seeded conversations across WhatsApp, Instagram, Telegram, and Website
 - Pre-seeded orders (completed, paid, pending) with Razorpay and Shiprocket metadata
@@ -57,9 +57,13 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger("sellerpilot.demo_tenant")
 
 
-DEMO_TENANT_ID = "kashmir-artisans"
-DEMO_OWNER_EMAIL = "demo@kashmirartisans.in"
-DEMO_OWNER_PASSWORD = "DemoPassword123!"
+DEMO_TENANT_ID = "admin"
+DEMO_OWNER_EMAIL = "admin@sellerpilot.ai"
+# Deliberately memorable for classroom demos, and the shortest string that
+# still clears the 12-character minimum in api/routes_auth.py. Change it
+# before this store is reachable from anywhere but localhost.
+DEMO_OWNER_PASSWORD = "Admin@12345!"
+DEMO_STORE_NAME = "SellerPilot Demo Store"
 
 # Ensure tenant encryption key is available for demo tenant
 if not getattr(settings, "TENANT_ENCRYPTION_KEY", None):
@@ -67,82 +71,14 @@ if not getattr(settings, "TENANT_ENCRYPTION_KEY", None):
 
 
 
-DEMO_PRODUCTS = [
-    {
-        "id": "pashmina-shawl-ruby",
-        "name": "Handwoven Pure Pashmina Shawl",
-        "category": "Apparel & Luxury",
-        "material": "100% Changthangi Cashmere Pashmina",
-        "price": 14500.0,
-        "quantity": 18,
-        "low_stock_threshold": 3,
-        "description": "Authentic hand-spun and handwoven pure Kashmiri Pashmina shawl certified with GI (Geographical Indication) tag. Featherlight warmth, measuring 200cm x 100cm with delicate eyelash fringe. Hand-dyed using organic valley pigments.",
-        "variants": [
-            {"sku": "PASH-RUBY", "size": "One Size", "color": "Ruby Red", "quantity": 8, "price": 14500.0},
-            {"sku": "PASH-NAVY", "size": "One Size", "color": "Royal Navy", "quantity": 6, "price": 14500.0},
-            {"sku": "PASH-IVORY", "size": "One Size", "color": "Natural Ivory", "quantity": 4, "price": 14500.0},
-        ],
-    },
-    {
-        "id": "walnut-jewelry-box",
-        "name": "Carved Kashmiri Walnut Wood Box",
-        "category": "Home & Heritage Decor",
-        "material": "Seasoned Walnut Wood, Velvet Lining",
-        "price": 3800.0,
-        "quantity": 12,
-        "low_stock_threshold": 3,
-        "description": "Masterfully hand-carved solid walnut wood jewelry box featuring traditional Chinar leaf motifs and brass lock with key. Velvet interior with dual ring slots and keepsake partition.",
-        "variants": [
-            {"sku": "WAL-BOX-MED", "size": "8x5 inch", "color": "Natural Walnut", "quantity": 8, "price": 3800.0},
-            {"sku": "WAL-BOX-LRG", "size": "10x6 inch", "color": "Dark Walnut", "quantity": 4, "price": 4900.0},
-        ],
-    },
-    {
-        "id": "kashmiri-mongra-saffron",
-        "name": "Pure Pampore Mongra Saffron (2g)",
-        "category": "Gourmet & Wellness",
-        "material": "100% Grade A1 Mongra Saffron",
-        "price": 1650.0,
-        "quantity": 45,
-        "low_stock_threshold": 5,
-        "description": "Pampore heritage harvest certified pure Grade A1 Mongra red stigmas with high crocin content. Deep crimson color, intense floral aroma, and unmatched flavor for festive delicacies, milk, and Ayurvedic wellness.",
-        "variants": [
-            {"sku": "SAFF-2G", "size": "2 Grams", "color": "Crimson", "quantity": 30, "price": 1650.0},
-            {"sku": "SAFF-5G", "size": "5 Grams", "color": "Crimson", "quantity": 15, "price": 3850.0},
-        ],
-    },
-    {
-        "id": "sozni-silk-stole",
-        "name": "Sozni Embroidered Mulberry Silk Stole",
-        "category": "Apparel & Luxury",
-        "material": "Pure Mulberry Silk with Fine Needle Sozni",
-        "price": 6200.0,
-        "quantity": 8,
-        "low_stock_threshold": 2,
-        "description": "Intricate needlepoint Sozni embroidery handcrafted over 40 days on pure Mulberry silk. Paisley border and delicate floral jaal.",
-        "variants": [
-            {"sku": "SOZ-EMERALD", "size": "70x200 cm", "color": "Emerald Green", "quantity": 5, "price": 6200.0},
-            {"sku": "SOZ-PLUM", "size": "70x200 cm", "color": "Deep Plum", "quantity": 3, "price": 6200.0},
-        ],
-    },
-    {
-        "id": "papier-mache-lamp",
-        "name": "Handpainted Srinagar Papier-Mâché Lamp",
-        "category": "Home & Lighting",
-        "material": "Recycled Paper Pulp, Organic Lacquer, Gold Foil",
-        "price": 2900.0,
-        "quantity": 4,
-        "low_stock_threshold": 5,  # Trigger low stock!
-        "description": "Traditional papier-mâché table lamp handpainted by artisan families in Srinagar. Sealed with organic protective lacquer and accented with fine gold foil.",
-        "variants": [
-            {"sku": "PAP-AZURE", "size": "12 inch", "color": "Floral Azure", "quantity": 4, "price": 2900.0},
-        ],
-    },
-]
+# The catalog lives in its own module: 34 everyday products across nine
+# categories, whose stock and price values are deliberate edge cases.
+# See scripts/demo_catalog.py for what each one exercises.
+from scripts.demo_catalog import CATEGORIES, DEMO_PRODUCTS  # noqa: E402
 
 
 def seed_demo_tenant(db_session=None) -> dict[str, Any]:
-    """Provision and seed the 'kashmir-artisans' demo store."""
+    """Provision and seed the 'admin' demo store."""
     Base.metadata.create_all(bind=engine)
     db = db_session or SessionLocal()
     should_close = db_session is None
@@ -154,23 +90,23 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
         if not tenant:
             api_key = new_api_key()
             settings_dict = {
-                "STORE_NAME": "Kashmir Heritage Artisans",
-                "STORE_DESCRIPTION": "Luxury handwoven Pashmina shawls, carved walnut wood decor, and pure saffron from Srinagar, Kashmir.",
+                "STORE_NAME": DEMO_STORE_NAME,
+                "STORE_DESCRIPTION": "Everyday essentials across electronics, groceries, apparel, home, stationery, beauty, sports, books and pet supplies.",
                 "STORE_CURRENCY": "INR",
                 "STORE_LOCALE": "en-IN",
-                "STORE_CHECKOUT_URL": "https://kashmirartisans.in/checkout",
-                "BRAND_VOICE_CAPTIONS": "Artisan heritage, timeless elegance, crafted in the heart of Kashmir.",
+                "STORE_CHECKOUT_URL": "",
+                "BRAND_VOICE_CAPTIONS": "Clear, friendly and practical. Lead with what the product does and what it costs.",
                 "WHATSAPP_APPROVED_TEMPLATE": "shipping_update",
                 "WHATSAPP_TEMPLATE_LANGUAGE": "en",
             }
             tenant = TenantORM(
                 id=DEMO_TENANT_ID,
                 slug=DEMO_TENANT_ID,
-                name="Kashmir Heritage Artisans",
+                name=DEMO_STORE_NAME,
                 api_key_hash=hash_api_key(api_key),
                 encrypted_settings=encrypt_tenant_settings(settings_dict),
-                meta_phone_number_id="wa_demo_kashmir_phone",
-                meta_page_id="ig_demo_kashmir_page",
+                meta_phone_number_id="wa_demo_admin_phone",
+                meta_page_id="ig_demo_admin_page",
             )
             db.add(tenant)
             db.flush()
@@ -214,7 +150,8 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
                     material=p_data["material"],
                     price=p_data["price"],
                     description=p_data["description"],
-                    is_active=True,
+                    # The catalog deactivates one product on purpose, as an edge case.
+                    is_active=p_data.get("is_active", True),
                 )
                 db.add(prod)
                 db.flush()
@@ -274,10 +211,10 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             db.flush()
 
             for msg in [
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv1.id, message_id="wa-m1", sender="customer", text="Hi! Do you have the Handwoven Pure Pashmina Shawl in Ruby Red?", timestamp=t0),
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv1.id, message_id="wa-m2", sender="agent", text="Hello Aanya! Yes, our GI-certified Handwoven Pure Pashmina Shawl in Ruby Red is in stock (8 units available at ₹14,500). May I prepare a checkout link for you?", intent="catalog", product_id="pashmina-shawl-ruby", confidence=0.98, timestamp=t0 + timedelta(seconds=2)),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv1.id, message_id="wa-m1", sender="customer", text="Hi! Do you have the Cotton Round Neck T-Shirt in medium?", timestamp=t0),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv1.id, message_id="wa-m2", sender="agent", text="Hello Aanya! Yes, the Cotton Round Neck T-Shirt in Navy, size M, is in stock (70 units at ₹599). May I prepare a checkout link for you?", intent="catalog", product_id="cotton-tshirt", confidence=0.98, timestamp=t0 + timedelta(seconds=2)),
                 MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv1.id, message_id="wa-m3", sender="customer", text="Yes please, sending to Mumbai. I'll take it!", timestamp=t0 + timedelta(minutes=3)),
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv1.id, message_id="wa-m4", sender="agent", text="Wonderful! I've reserved the Ruby Red shawl for you. Complete your checkout here: https://rzp.io/i/sp882104", intent="order", product_id="pashmina-shawl-ruby", confidence=0.96, timestamp=t0 + timedelta(minutes=3, seconds=1)),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv1.id, message_id="wa-m4", sender="agent", text="Wonderful! I've reserved one size M for you. Complete your checkout here: https://rzp.io/i/sp882104", intent="order", product_id="cotton-tshirt", confidence=0.96, timestamp=t0 + timedelta(minutes=3, seconds=1)),
             ]:
                 if not db.query(MessageORM).filter_by(tenant_id=DEMO_TENANT_ID, message_id=msg.message_id).first():
                     db.add(msg)
@@ -286,8 +223,8 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             if not db.query(OrderORM).filter_by(order_id="SP-882104").first():
                 db.add(OrderORM(
                     tenant_id=DEMO_TENANT_ID, order_id="SP-882104", customer_id=c1_id, customer_id_hash=c1_hash,
-                    product_id="pashmina-shawl-ruby", product_name="Handwoven Pure Pashmina Shawl",
-                    variant_id="PASH-RUBY", quantity=1, unit_price=14500.0, status="confirmed",
+                    product_id="cotton-tshirt", product_name="Cotton Round Neck T-Shirt",
+                    variant_id="TS-M", quantity=1, unit_price=599.0, status="confirmed",
                     customer_name="Aanya Mehta", customer_phone=c1_id, customer_email="aanya.mehta@example.com",
                     shipping_address="B-402, Sea View Apartments, Bandra West", shipping_city="Mumbai",
                     shipping_state="Maharashtra", postal_code="400050", razorpay_order_id="order_pash_8821",
@@ -318,8 +255,8 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             db.flush()
 
             for msg in [
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv2.id, message_id="ig-m1", sender="customer", text="Hey, looking for a wedding gift. What size is the carved walnut jewelry box?", timestamp=t1),
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv2.id, message_id="ig-m2", sender="agent", text="Hi Rohan! Our Carved Kashmiri Walnut Wood Box comes in Medium (8x5 in, ₹3,800) and Large (10x6 in, ₹4,900). Both feature hand-carved Chinar leaf motifs and brass locks.", intent="catalog", product_id="walnut-jewelry-box", confidence=0.97, timestamp=t1 + timedelta(seconds=2)),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv2.id, message_id="ig-m1", sender="customer", text="Hey, looking for a housewarming gift. What sizes does the ceramic mug set come in?", timestamp=t1),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv2.id, message_id="ig-m2", sender="agent", text="Hi Rohan! The Ceramic Mug Set of 4 comes in White (₹899) and Turquoise (₹949). Both are 330ml, dishwasher and microwave safe.", intent="catalog", product_id="ceramic-mug-set", confidence=0.97, timestamp=t1 + timedelta(seconds=2)),
                 MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv2.id, message_id="ig-m3", sender="customer", text="I'll take the Medium size. Please send the link.", timestamp=t1 + timedelta(minutes=2)),
             ]:
                 if not db.query(MessageORM).filter_by(tenant_id=DEMO_TENANT_ID, message_id=msg.message_id).first():
@@ -328,8 +265,8 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             if not db.query(OrderORM).filter_by(order_id="SP-771902").first():
                 db.add(OrderORM(
                     tenant_id=DEMO_TENANT_ID, order_id="SP-771902", customer_id=c2_id, customer_id_hash=c2_hash,
-                    product_id="walnut-jewelry-box", product_name="Carved Kashmiri Walnut Wood Box",
-                    variant_id="WAL-BOX-MED", quantity=1, unit_price=3800.0, status="paid",
+                    product_id="ceramic-mug-set", product_name="Ceramic Mug Set of 4",
+                    variant_id="MUG-TRQ", quantity=1, unit_price=949.0, status="paid",
                     customer_name="Rohan Sharma", customer_phone="919811223344", customer_email="rohan@example.com",
                     shipping_address="14 Ring Road, Lajpat Nagar", shipping_city="New Delhi",
                     shipping_state="Delhi", postal_code="110024", razorpay_order_id="order_wal_7719",
@@ -352,7 +289,7 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             db.flush()
 
             for msg in [
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv3.id, message_id="esc-m1", sender="customer", text="Can you do bespoke gold zari embroidery with our family initials on two pure Pashmina shawls by Nov 15th?", timestamp=t2),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv3.id, message_id="esc-m1", sender="customer", text="Can you print our company logo on 250 t-shirts and deliver them by the 15th?", timestamp=t2),
                 MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv3.id, message_id="esc-m2", sender="agent", text="Thank you for reaching out, Dr. Roy! Custom artisanal embroidery requires Master Artisan consultation. I am alerting our master weaver team to review your wedding timeline right away.", intent="custom_order", escalated=True, escalation_reason="Custom bridal embroidery & expedited wedding timeline requested", confidence=0.52, timestamp=t2 + timedelta(seconds=2)),
             ]:
                 if not db.query(MessageORM).filter_by(tenant_id=DEMO_TENANT_ID, message_id=msg.message_id).first():
@@ -374,8 +311,8 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             db.flush()
 
             for msg in [
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv4.id, message_id="tg-m1", sender="customer", text="Is the Papier-Mâché lamp in Floral Azure still available?", timestamp=t3),
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv4.id, message_id="tg-m2", sender="agent", text="Yes Rajesh! We have only 4 units remaining of the Handpainted Srinagar Papier-Mâché Lamp in Floral Azure (₹2,900). It includes brass fittings.", intent="catalog", product_id="papier-mache-lamp", confidence=0.99, timestamp=t3 + timedelta(seconds=1)),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv4.id, message_id="tg-m1", sender="customer", text="Is the portable Bluetooth speaker still available?", timestamp=t3),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv4.id, message_id="tg-m2", sender="agent", text="Yes Rajesh, but only 1 left: the Portable Bluetooth Speaker in Charcoal (₹2,499). Ten hours of playback and splash resistant.", intent="catalog", product_id="bluetooth-speaker", confidence=0.99, timestamp=t3 + timedelta(seconds=1)),
                 MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv4.id, message_id="tg-m3", sender="customer", text="Ordering right now before it sells out.", timestamp=t3 + timedelta(minutes=2)),
             ]:
                 if not db.query(MessageORM).filter_by(tenant_id=DEMO_TENANT_ID, message_id=msg.message_id).first():
@@ -384,8 +321,8 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             if not db.query(OrderORM).filter_by(order_id="SP-663011").first():
                 db.add(OrderORM(
                     tenant_id=DEMO_TENANT_ID, order_id="SP-663011", customer_id=c4_id, customer_id_hash=c4_hash,
-                    product_id="papier-mache-lamp", product_name="Handpainted Srinagar Papier-Mâché Lamp",
-                    variant_id="PAP-AZURE", quantity=1, unit_price=2900.0, status="confirmed",
+                    product_id="bluetooth-speaker", product_name="Portable Bluetooth Speaker",
+                    variant_id="BTS-CHAR", quantity=1, unit_price=2499.0, status="confirmed",
                     customer_name="Rajesh Verma", customer_phone="919777665544", customer_email="rajesh@example.com",
                     shipping_address="Flat 101, Lake Breeze, Jubilee Hills", shipping_city="Hyderabad",
                     shipping_state="Telangana", postal_code="500033", razorpay_order_id="order_lamp_6630",
@@ -407,8 +344,8 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             db.flush()
 
             for msg in [
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv5.id, message_id="web-m1", sender="customer", text="Hi, is the Pampore saffron certified Grade A1 Mongra?", timestamp=t4),
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv5.id, message_id="web-m2", sender="agent", text="Hello Sneha! Yes, our saffron is 100% Grade A1 Mongra red stigmas from Pampore, Kashmir with high natural crocin levels. It comes with airtight brass packaging.", intent="catalog", product_id="kashmiri-mongra-saffron", confidence=0.99, timestamp=t4 + timedelta(seconds=1)),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv5.id, message_id="web-m1", sender="customer", text="Hi, is the olive oil cold pressed and extra virgin?", timestamp=t4),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv5.id, message_id="web-m2", sender="agent", text="Hello Sneha! Yes, the Extra Virgin Olive Oil 1L is cold pressed and comes in a one litre dark glass bottle (₹899).", intent="catalog", product_id="olive-oil-1l", confidence=0.99, timestamp=t4 + timedelta(seconds=1)),
                 MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv5.id, message_id="web-m3", sender="customer", text="Purchased 2 grams. Thank you!", timestamp=t4 + timedelta(minutes=3)),
             ]:
                 if not db.query(MessageORM).filter_by(tenant_id=DEMO_TENANT_ID, message_id=msg.message_id).first():
@@ -417,8 +354,8 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             if not db.query(OrderORM).filter_by(order_id="SP-554109").first():
                 db.add(OrderORM(
                     tenant_id=DEMO_TENANT_ID, order_id="SP-554109", customer_id=c5_id, customer_id_hash=c5_hash,
-                    product_id="kashmiri-mongra-saffron", product_name="Pure Pampore Mongra Saffron (2g)",
-                    variant_id="SAFF-2G", quantity=1, unit_price=1650.0, status="paid",
+                    product_id="olive-oil-1l", product_name="Extra Virgin Olive Oil 1L",
+                    variant_id="OIL-1L", quantity=1, unit_price=899.0, status="paid",
                     customer_name="Sneha K", customer_phone="919845012345", customer_email="sneha@example.com",
                     shipping_address="74, 4th Cross, Koramangala", shipping_city="Bengaluru",
                     shipping_state="Karnataka", postal_code="560034", razorpay_order_id="order_saff_5541",
@@ -431,7 +368,7 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
             action="tenant:seed_demo",
             target_type="tenant",
             target_id=DEMO_TENANT_ID,
-            details={"products": products_seeded, "store_name": "Kashmir Heritage Artisans"},
+            details={"products": products_seeded, "store_name": DEMO_STORE_NAME},
             actor={"role": "owner", "user_id": user.id, "tenant_id": DEMO_TENANT_ID},
             commit=True,
         )
@@ -441,7 +378,7 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
 
         return {
             "tenant_id": DEMO_TENANT_ID,
-            "store_name": "Kashmir Heritage Artisans",
+            "store_name": DEMO_STORE_NAME,
             "owner_email": DEMO_OWNER_EMAIL,
             "owner_password": DEMO_OWNER_PASSWORD,
             "products_count": products_seeded,
@@ -456,7 +393,7 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Seed the 'kashmir-artisans' demo store.")
+    parser = argparse.ArgumentParser(description="Seed the 'admin' demo store.")
     parser.add_argument("--walkthrough", action="store_true", help="Launch interactive demo walkthrough after seeding.")
     args = parser.parse_args()
 
@@ -467,7 +404,7 @@ def main():
 
     print(f"\n[+] Tenant ID:        {res['tenant_id']}")
     print(f"[+] Store Name:       {res['store_name']}")
-    print(f"[+] Catalog Items:    {res['products_count']} luxury products with variants & stock")
+    print(f"[+] Catalog Items:    {res['products_count']} products across {len(CATEGORIES)} categories")
     print(f"[+] Active Chats:     {res['conversations_count']} across WhatsApp, Instagram, Telegram & Web")
     print(f"[+] Pre-seeded Sales: {res['orders_count']} completed orders (₹{res['revenue']:,.2f})")
     print(f"[+] Owner Email:      {res['owner_email']}")
