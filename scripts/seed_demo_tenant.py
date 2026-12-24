@@ -173,7 +173,10 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
                 variant = db.query(ProductVariantORM).filter_by(tenant_id=DEMO_TENANT_ID, sku=sku).first()
                 if not variant:
                     var_id = f"{pid}-var-{idx}"
-                    title_suffix = v_data.get("color") or v_data.get("size") or f"Variant {idx}"
+                    # color OR size named only one of them, so a product varying by
+                    # size alone gave every variant the same title. Use both.
+                    parts = [v_data.get("color"), v_data.get("size")]
+                    title_suffix = " / ".join(x for x in parts if x) or f"Variant {idx}"
                     variant = ProductVariantORM(
                         id=var_id,
                         tenant_id=DEMO_TENANT_ID,
@@ -283,19 +286,19 @@ def seed_demo_tenant(db_session=None) -> dict[str, Any]:
                 tenant_id=DEMO_TENANT_ID, customer_id=c3_id, customer_id_hash=c3_hash, channel="whatsapp",
                 created_at=t2, updated_at=t2 + timedelta(minutes=10), last_customer_message_at=t2 + timedelta(minutes=5),
                 escalated_at=t2 + timedelta(minutes=5),
-                escalation_reason="Custom bridal embroidery & expedited wedding timeline requested",
+                escalation_reason="Bulk order with custom printing and a fixed deadline",
             )
             db.add(conv3)
             db.flush()
 
             for msg in [
                 MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv3.id, message_id="esc-m1", sender="customer", text="Can you print our company logo on 250 t-shirts and deliver them by the 15th?", timestamp=t2),
-                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv3.id, message_id="esc-m2", sender="agent", text="Thank you for reaching out, Dr. Roy! Custom artisanal embroidery requires Master Artisan consultation. I am alerting our master weaver team to review your wedding timeline right away.", intent="custom_order", escalated=True, escalation_reason="Custom bridal embroidery & expedited wedding timeline requested", confidence=0.52, timestamp=t2 + timedelta(seconds=2)),
+                MessageORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv3.id, message_id="esc-m2", sender="agent", text="Thanks for asking, Vikram! Custom printing and a 250-unit run need to be quoted by the team. I am flagging this for them now so they can confirm your deadline.", intent="custom_order", escalated=True, escalation_reason="Bulk order with custom printing and a fixed deadline", confidence=0.52, timestamp=t2 + timedelta(seconds=2)),
             ]:
                 if not db.query(MessageORM).filter_by(tenant_id=DEMO_TENANT_ID, message_id=msg.message_id).first():
                     db.add(msg)
 
-            db.add(ConversationNoteORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv3.id, author="AI Dispatcher", text="Flagged for store owner: Dr. Vikram Roy requested gold zari personalization on 2 shawls for mid-November wedding."))
+            db.add(ConversationNoteORM(tenant_id=DEMO_TENANT_ID, conversation_id=conv3.id, author="AI Dispatcher", text="Flagged for store owner: Vikram Roy wants 250 logo-printed t-shirts delivered by the 15th."))
 
         # Scenario 4: Telegram - Converted Sale (Rajesh Verma)
         c4_id = "telegram_rajesh_99"

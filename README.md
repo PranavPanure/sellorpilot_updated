@@ -25,7 +25,7 @@ run.cmd
 | Switch | Effect |
 |---|---|
 | `-WithServices` | Also start the Redis and PostgreSQL containers |
-| `-Seed` | Seed the `kashmir-artisans` demo tenant first |
+| `-Seed` | Seed the `admin` demo tenant first |
 | `-Walkthrough` | Run the scripted 6-step terminal demo instead of serving |
 | `-Setup` | Bootstrap only, then exit (first-time setup and CI) |
 | `-Check` | Run ruff, mypy and pytest, then exit |
@@ -69,7 +69,9 @@ See [docs/LOCAL_SERVICES.md](docs/LOCAL_SERVICES.md) for configuration, verifica
 
 ## 5-minute demo
 
-Experience SellerPilot AI end-to-end in under five minutes with a pre-configured, realistic luxury Indian D2C brand (**Kashmir Heritage Artisans** / `kashmir-artisans`), complete with artisan products, variants, multi-channel conversations, pre-seeded sales, customer DPDP consents, and an operational analytics dashboard.
+Experience SellerPilot AI end-to-end in under five minutes with a pre-configured demo store (**SellerPilot Demo Store** / `admin`), complete with a 34-product catalog, variants, multi-channel conversations, pre-seeded sales, customer DPDP consents, and an operational analytics dashboard.
+
+The catalog is deliberately awkward. Products are ordinary — t-shirts, cables, rice, cat litter — but they span nine categories and carry the cases that break a storefront: an item at zero stock, one with a single unit left, one sitting exactly on its restock threshold, a 99,999-unit line, a free item, a one-paisa item, a ₹999,999 price, a deactivated product, a name long enough to wrap, and a non-ASCII name. A catalog of well-behaved products demos nothing, so `tests/test_analytics_and_demo.py` asserts each of these cases still exists.
 
 ### 1. One-command demo tenant setup & scripted walkthrough
 
@@ -86,10 +88,10 @@ python scripts/demo_walkthrough.py --fast
 ```
 
 The scripted walkthrough guides you through 6 core operational moments in the terminal:
-1. **Catalog & Multi-Variant Stock:** Reads authentic GI-tagged Pashmina Shawls, carved walnut boxes, Pampore Mongra saffron, and papier-mâché lamps directly from the inventory provider with per-variant stock tracking.
-2. **Inbound WhatsApp Inquiry & Sub-2s AI Reply:** Customer Priya Sharma asks about shawl variants; SellerPilot checks stock across variants and replies in ~1.2s with GI certification details.
-3. **In-Chat Checkout & Conversion Attribution:** Generates a secure Razorpay checkout link and processes the simulated payment webhook, creating Order `SP-882104` and attributing ₹8,500 in revenue directly to the WhatsApp chat.
-4. **Attention Queue Escalation & Internal AI Handoff:** High-value VIP customer Dr. Vikram Roy requests custom gold zari bridal embroidery; the AI detects bespoke requirements beyond automated handling, logs an internal note for the master weaver, and moves the thread to the seller Attention Queue with reason *"Custom bridal embroidery & expedited wedding timeline requested"*.
+1. **Catalog & Multi-Variant Stock:** Reads all 34 products directly from the inventory provider with per-variant stock tracking, including the zero-stock, single-unit and six-figure-price rows.
+2. **Inbound WhatsApp Inquiry & Sub-2s AI Reply:** Customer Aanya Mehta asks which t-shirt sizes are in stock; SellerPilot checks all six size variants and replies in ~1.2s, including the sizes that cost more.
+3. **In-Chat Checkout & Conversion Attribution:** Generates a secure Razorpay checkout link and processes the simulated payment webhook, creating Order `SP-882104` and attributing ₹599 in revenue directly to the WhatsApp chat.
+4. **Attention Queue Escalation & Internal AI Handoff:** Vikram Roy asks for 250 logo-printed t-shirts by a fixed date; the AI detects a bulk order needing a quote, logs an internal note for the seller, and moves the thread to the Attention Queue with reason *"Bulk order with custom printing and a fixed deadline"*.
 5. **India DPDP Act 2023 Statutory Compliance:** Records customer consent, demonstrates 1-click Right-to-Erasure anonymization, and generates compliant audit trails.
 6. **Real-Time Commerce Analytics Summary:** Aggregates live median response times, chat-to-order conversion rate, chat revenue, top asked products, and escalation reasons.
 
@@ -105,14 +107,14 @@ Open your browser to `http://localhost:8000/#workspace` and log in with the demo
 
 | Field | Demo Value |
 |---|---|
-| **Tenant ID** | `kashmir-artisans` |
-| **Owner Email** | `demo@kashmirartisans.in` |
-| **Password** | `DemoPassword123!` |
+| **Tenant ID** | `admin` |
+| **Owner Email** | `admin@sellerpilot.ai` |
+| **Password** | `Admin@12345!` |
 
 Key areas to explore in the workspace:
 - **📈 Analytics Dashboard (`/analytics/dashboard`):** Real-time median, average, and p95 response times by channel; conversion funnel (inbound messages → active chats → checkouts → completed orders); total revenue from chat and average order value (AOV); ranked top asked products with conversion rates; and breakdown of escalation reasons with period filters (`7d`, `30d`, `all`).
-- **🚨 Attention Queue (`/conversations?filter=escalated`):** Review Dr. Roy's escalated bespoke inquiry, view the AI note, and test a seller reply.
-- **📦 Catalog & Stock (`/inventory`):** Inspect the 5 luxury handcrafted items, variant matrix (colors, sizes), and low-stock alerts.
+- **🚨 Attention Queue (`/conversations?filter=escalated`):** Review the escalated bulk-order inquiry, view the AI note, and test a seller reply.
+- **📦 Catalog & Stock (`/inventory`):** Inspect all 34 products with search and a category filter, the variant matrix (colors, sizes), and low-stock alerts. Stock reads one of three ways — in stock, restock soon, or out of stock — so an empty shelf is not filed under "running low".
 - **🛡️ DPDP Privacy & Audit (`/privacy`):** Review the dynamic Section 5 multilingual consent notices, test 1-click customer data export/erasure, and inspect the tamper-evident audit log.
 
 
@@ -121,6 +123,25 @@ Key areas to explore in the workspace:
 - Merchant profile, currency, checkout URL, provider credentials and brand voice samples are stored per tenant through `/tenant/settings` and encrypted with `TENANT_ENCRYPTION_KEY`.
 - Platform-level configuration such as Anthropic key, Meta app secret / webhook verification token, storage provider, and encryption keys remains in the environment.
 - Products accept open-text category and product attributes; SellerPilot does not constrain the catalog to jewelry or another vertical.
+
+### Operational scripts
+
+```powershell
+# Give a tenant an active plan and resume any conversations the quota gate paused.
+python scripts/grant_full_access.py <tenant-id> --plan scale
+
+# Rename a tenant, carrying all of its data across.
+python scripts/rename_tenant.py <old-id> <new-id> --slug <new-id> --name "<Store Name>"
+```
+
+Renaming a tenant is a migration, not an `UPDATE`. `tenant_id` is a foreign key on
+23 tables, SQLite cascades the child rows away when the old `tenants` row goes, and
+`customer_id_hash` is an HMAC salted with the tenant id — so every stored hash is
+wrong the moment the id changes, and lookups by customer stop matching. The script
+reads the plaintext customer ids first, rewrites the rows with cascades off inside
+one transaction, then recomputes the hashes under the new id. It also clears the
+tenant's sessions, since those are bound to the old identity. **Back up the database
+first.**
 
 ## Deploying
 

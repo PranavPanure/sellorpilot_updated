@@ -1,4 +1,4 @@
-"""Scripted terminal walkthrough demonstrating SellerPilot AI for 'kashmir-artisans'.
+"""Scripted terminal walkthrough demonstrating SellerPilot AI for the demo store.
 
 Walks through:
 1. Luxury catalog & per-variant inventory intelligence
@@ -47,7 +47,13 @@ from db.base import SessionLocal
 from db.conversation_models import ConversationORM, MessageORM, OrderORM
 from db.inventory_models import InventoryItemORM, ProductORM, ProductVariantORM
 from db.tenant_scope import current_tenant_id
-from scripts.seed_demo_tenant import DEMO_TENANT_ID, seed_demo_tenant
+from scripts.seed_demo_tenant import (
+    DEMO_OWNER_EMAIL,
+    DEMO_OWNER_PASSWORD,
+    DEMO_STORE_NAME,
+    DEMO_TENANT_ID,
+    seed_demo_tenant,
+)
 
 # ANSI formatting helpers
 CYAN = "\033[96m"
@@ -77,10 +83,10 @@ def print_step(step_num: int, title: str) -> None:
 
 
 def run_walkthrough(fast: bool = False) -> None:
-    """Execute the full scripted walkthrough for Kashmir Heritage Artisans."""
+    """Execute the full scripted walkthrough for the demo store."""
     print_banner("SELLERPILOT AI — 5-MINUTE LIVE DEMO WALKTHROUGH")
-    print(f"{DIM}Target Tenant:{RESET} {BOLD}kashmir-artisans{RESET} (Kashmir Heritage Artisans)")
-    print(f"{DIM}Brand Type:{RESET}    Luxury Indian D2C Crafts & Textiles (Pashmina, Walnut, Saffron)")
+    print(f"{DIM}Target Tenant:{RESET} {BOLD}{DEMO_TENANT_ID}{RESET} ({DEMO_STORE_NAME})")
+    print(f"{DIM}Brand Type:{RESET}    General merchandise across apparel, electronics, groceries and more")
     print(f"{DIM}Channels:{RESET}      WhatsApp, Instagram DMs, Telegram, Web Chat Widget\n")
 
     # 1. Ensure tenant is seeded
@@ -89,7 +95,7 @@ def run_walkthrough(fast: bool = False) -> None:
     try:
         existing_prod = db.query(ProductORM).filter_by(tenant_id=DEMO_TENANT_ID).first()
         if not existing_prod:
-            print(f"{CYAN}Demo tenant not detected. Auto-provisioning 'kashmir-artisans'...{RESET}")
+            print(f"{CYAN}Demo tenant not detected. Auto-provisioning '{DEMO_TENANT_ID}'...{RESET}")
             seed_demo_tenant(db)
             print(f"{GREEN}✓ Provisioned demo tenant successfully.{RESET}\n")
 
@@ -98,7 +104,7 @@ def run_walkthrough(fast: bool = False) -> None:
         # ==============================================================================
         print_step(1, "CATALOG & REAL-TIME MULTI-VARIANT INVENTORY")
         print("SellerPilot connects directly to the store inventory provider.")
-        print("Reading real-time prices, GI certificates, and per-variant stock levels:\n")
+        print("Reading real-time prices and per-variant stock levels:\n")
 
         products = db.query(ProductORM).filter_by(tenant_id=DEMO_TENANT_ID, is_active=True).all()
         for idx, p in enumerate(products, 1):
@@ -118,18 +124,19 @@ def run_walkthrough(fast: bool = False) -> None:
         # STEP 2: WHATSAPP CUSTOMER INQUIRY & SUB-2S AI RESPONSE
         # ==============================================================================
         print_step(2, "INBOUND WHATSAPP INQUIRY & HIGH-CONFIDENCE AI REPLY")
-        print(f"Channel: {GREEN}WhatsApp Business API{RESET} | Customer: {BOLD}Priya Sharma{RESET} (+91 98200 11223)")
-        print("Scenario: Customer inquires about GI-certified Pashmina Shawl colorways.\n")
+        print(f"Channel: {GREEN}WhatsApp Business API{RESET} | Customer: {BOLD}Aanya Mehta{RESET} (+91 98200 11223)")
+        print("Scenario: Customer asks which sizes of a t-shirt are in stock.\n")
 
-        print(f"  {BOLD}Customer [14:02:10]:{RESET} 'Hi! Do you have the authentic Kashmiri Pashmina Shawl in stock? Which colors?'")
+        print(f"  {BOLD}Customer [14:02:10]:{RESET} 'Hi! Do you have the Cotton Round Neck T-Shirt in medium?'")
         delay(1.0, fast)
-        print(f"  {DIM}[SellerPilot AI]: Matching intent -> 'catalog' | Product -> 'kashmiri-pashmina-shawl' | Confidence: 98%{RESET}")
-        print(f"  {DIM}[Response Engine]: Calculating stock across variants (Natural Ivory: 6, Charcoal: 4)... Response latency: 1.2s{RESET}")
+        print(f"  {DIM}[SellerPilot AI]: Matching intent -> 'catalog' | Product -> 'cotton-tshirt' | Confidence: 98%{RESET}")
+        print(f"  {DIM}[Response Engine]: Reading stock across 6 size variants... Response latency: 1.2s{RESET}")
         delay(1.0, fast)
-        print(f"  {GREEN}{BOLD}Agent Reply [14:02:11]:{RESET} 'Hello Priya! Yes, our GI-certified Handwoven Kashmiri Pashmina Shawl (₹8,500) is in stock in two elegant variants:")
-        print("    • Natural Ivory Silk Blend (6 available)")
-        print("    • Charcoal Black Embroidered (4 available)")
-        print("    Each shawl includes an authentic government GI certification tag. Would you like me to reserve one for you?'\n")
+        print(f"  {GREEN}{BOLD}Agent Reply [14:02:11]:{RESET} 'Hello Aanya! Yes, the Cotton Round Neck T-Shirt in Navy is in stock:")
+        print("    • M — 70 available (₹599)")
+        print("    • L — 60 available (₹599)")
+        print("    • XL — 30 available (₹649)")
+        print("    Larger sizes are priced a little higher. Shall I reserve a medium for you?'\n")
 
         delay(1.5, fast)
 
@@ -139,18 +146,18 @@ def run_walkthrough(fast: bool = False) -> None:
         print_step(3, "IN-CHAT CHECKOUT LINK & AUTOMATED CONVERSION ATTRIBUTION")
         print("Customer confirms variant choice and asks to complete payment.\n")
 
-        print(f"  {BOLD}Customer [14:03:05]:{RESET} 'I would love the Natural Ivory one. Please send payment link.'")
+        print(f"  {BOLD}Customer [14:03:05]:{RESET} 'Medium please. Send me the payment link.'")
         delay(0.8, fast)
-        print(f"  {GREEN}{BOLD}Agent Reply [14:03:07]:{RESET} 'Wonderful choice! Here is your secure 1-click Razorpay checkout link:")
-        print("    👉 https://rzp.io/l/demo_pashmina_ivory")
-        print("    Total: ₹8,500 (Free Express Courier shipping across India included)'\n")
+        print(f"  {GREEN}{BOLD}Agent Reply [14:03:07]:{RESET} 'Reserved! Here is your secure 1-click Razorpay checkout link:")
+        print("    👉 https://rzp.io/i/sp882104")
+        print("    Total: ₹599 (free delivery across India included)'\n")
 
         delay(1.0, fast)
         print(f"  {MAGENTA}⚡ [Webhook Event: razorpay.payment.captured]{RESET}")
         print(f"  {GREEN}✓ Order SP-882104 confirmed!{RESET}")
-        print("    • Product: Handwoven Kashmiri Pashmina Shawl (Natural Ivory)")
-        print("    • Customer: Priya Sharma (Mumbai, Maharashtra 400050)")
-        print(f"    • Revenue Attributed to WhatsApp Chat: {BOLD}{GREEN}₹8,500.00{RESET}\n")
+        print("    • Product: Cotton Round Neck T-Shirt (Navy, M)")
+        print("    • Customer: Aanya Mehta (Mumbai, Maharashtra 400050)")
+        print(f"    • Revenue Attributed to WhatsApp Chat: {BOLD}{GREEN}₹599.00{RESET}\n")
 
         delay(1.5, fast)
 
@@ -158,18 +165,18 @@ def run_walkthrough(fast: bool = False) -> None:
         # STEP 4: ATTENTION QUEUE ESCALATION & SELLER HANDOFF
         # ==============================================================================
         print_step(4, "ATTENTION QUEUE & INTELLIGENT HUMAN ESCALATION")
-        print(f"Channel: {GREEN}WhatsApp{RESET} | Customer: {BOLD}Dr. Vikram Roy{RESET} (High-value custom wedding order)\n")
+        print(f"Channel: {GREEN}WhatsApp{RESET} | Customer: {BOLD}Vikram Roy{RESET} (Corporate bulk order)\n")
 
-        print(f"  {BOLD}Customer [14:15:00]:{RESET} 'Can you do bespoke gold zari embroidery with our family initials on two pure Pashmina shawls by Nov 15th?'")
+        print(f"  {BOLD}Customer [14:15:00]:{RESET} 'Can you print our company logo on 250 t-shirts and deliver them by the 15th?'")
         delay(1.0, fast)
-        print(f"  {YELLOW}⚠ [AI Intent Classifier]: Custom bespoke artisan embroidery request detected.{RESET}")
-        print(f"  {YELLOW}⚠ [Confidence]: 0.52 (Below automated purchase threshold -> Escalating to Master Artisan team){RESET}")
+        print(f"  {YELLOW}⚠ [AI Intent Classifier]: Bulk order with custom printing detected.{RESET}")
+        print(f"  {YELLOW}⚠ [Confidence]: 0.52 (Below automated purchase threshold -> Escalating to the seller){RESET}")
         delay(0.8, fast)
-        print(f"  {GREEN}{BOLD}Agent Reply [14:15:02]:{RESET} 'Thank you for reaching out, Dr. Roy! Custom artisanal embroidery requires Master Artisan consultation. I am alerting our master weaver team to review your wedding timeline right away.'\n")
+        print(f"  {GREEN}{BOLD}Agent Reply [14:15:02]:{RESET} 'Thanks for asking, Vikram! Custom printing and a 250-unit run need to be quoted by the team. I am flagging this for them now so they can confirm your deadline.'\n")
 
         print(f"  {BOLD}Internal AI Note Logged for Seller:{RESET}")
-        print(f"    {CYAN}📝 'Flagged for store owner: Dr. Vikram Roy requested gold zari personalization on 2 shawls for mid-November wedding.'{RESET}")
-        print(f"  {BOLD}Escalation Reason:{RESET} {YELLOW}'Custom bridal embroidery & expedited wedding timeline requested'{RESET}")
+        print(f"    {CYAN}📝 'Flagged for store owner: Vikram Roy wants 250 logo-printed t-shirts delivered by the 15th.'{RESET}")
+        print(f"  {BOLD}Escalation Reason:{RESET} {YELLOW}'Bulk order with custom printing and a fixed deadline'{RESET}")
         print(f"  {GREEN}✓ Synced to Seller Attention Queue on web workspace.{RESET}\n")
 
         delay(1.5, fast)
@@ -180,7 +187,7 @@ def run_walkthrough(fast: bool = False) -> None:
         print_step(5, "INDIA DPDP ACT 2023 STATUTORY COMPLIANCE")
         print("SellerPilot provides complete statutory privacy controls out of the box:\n")
         print(f"  1. {BOLD}Notice & Consent:{RESET} Multilingual DPDP Section 5 notice generated dynamically from stored data.")
-        print(f"  2. {BOLD}Customer Consent Record:{RESET} Customer Priya Sharma consent recorded with purpose 'COMMERCE_FULFILMENT'.")
+        print(f"  2. {BOLD}Customer Consent Record:{RESET} Customer Aanya Mehta consent recorded with purpose 'COMMERCE_FULFILMENT'.")
         print(f"  3. {BOLD}Right to Erasure (Sec 12):{RESET} 1-click customer erasure with cryptographic order anonymization.")
         print(f"  4. {BOLD}Compliance Audit Log:{RESET} Immutable audit event logged for tenant setup and admin access.")
         print(f"  5. {BOLD}WhatsApp Templates:{RESET} Approved Meta DPDP utility consent re-opt-in templates supported.")
@@ -191,7 +198,7 @@ def run_walkthrough(fast: bool = False) -> None:
         # STEP 6: LIVE COMMERCE ANALYTICS DASHBOARD
         # ==============================================================================
         print_step(6, "REAL-TIME COMMERCE ANALYTICS DASHBOARD")
-        print(f"Querying live operational metrics for tenant {BOLD}kashmir-artisans{RESET}...\n")
+        print(f"Querying live operational metrics for tenant {BOLD}{DEMO_TENANT_ID}{RESET}...\n")
 
         conversations = db.query(ConversationORM).filter_by(tenant_id=DEMO_TENANT_ID).all()
         conversations_by_id = {c.id: c for c in conversations}
@@ -238,11 +245,11 @@ def run_walkthrough(fast: bool = False) -> None:
         # ==============================================================================
         print_banner("DEMO READY! ACCESS THE SELLERPILOT WORKSPACE")
         print(f"  Open your browser to:  {BOLD}{CYAN}http://localhost:8000/#workspace{RESET}")
-        print(f"  Tenant ID:             {BOLD}kashmir-artisans{RESET}")
-        print(f"  Email:                 {BOLD}demo@kashmirartisans.in{RESET}")
-        print(f"  Password:              {BOLD}DemoPassword123!{RESET}\n")
+        print(f"  Tenant ID:             {BOLD}{DEMO_TENANT_ID}{RESET}")
+        print(f"  Email:                 {BOLD}{DEMO_OWNER_EMAIL}{RESET}")
+        print(f"  Password:              {BOLD}{DEMO_OWNER_PASSWORD}{RESET}\n")
         print(f"  {GREEN}✓ Click on '📈 Analytics' to view the interactive live dashboard.{RESET}")
-        print(f"  {GREEN}✓ Click on '🚨 Attention Queue' to resolve Dr. Vikram Roy's bespoke bridal inquiry.{RESET}")
+        print(f"  {GREEN}✓ Click on '🚨 Attention Queue' to resolve Vikram Roy's bulk printing inquiry.{RESET}")
         print(f"  {GREEN}✓ Click on '📦 Catalog & Stock' to view real-time multi-variant inventory.{RESET}")
         print(f"  {GREEN}✓ Click on '🛡️ DPDP Privacy' to review statutory consent notice and compliance logs.{RESET}\n")
 
