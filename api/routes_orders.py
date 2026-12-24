@@ -480,6 +480,35 @@ def track_shipment(order_id: str, _seller: None = Depends(require_seller_access)
             "courier_name": order.courier_name, "tracking": tracking}
 
 
+@router.get("/{order_id}/pay-summary")
+@limiter.limit(settings.ORDER_IP_RATE_LIMIT)
+def order_pay_summary(order_id: str, request: Request,
+                      db: Session = Depends(get_db)) -> dict:
+    """What the customer's payment page needs, and nothing more.
+
+    Deliberately unauthenticated: the customer who is paying has no seller
+    account, and the only thing they hold is the order id the bot sent them,
+    which acts as the capability for this one order.
+
+    Because of that the response carries no personal data - no name, phone,
+    address or customer id - so an enumerated id reveals only an item name and
+    an amount. The IP rate limit above is what makes walking the id space
+    (token_hex(3) within one day) impractical.
+    """
+    order = db.query(OrderORM).filter(OrderORM.order_id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return {
+        "order_id": order.order_id,
+        "product_name": order.product_name,
+        "quantity": order.quantity,
+        "total": order.unit_price * order.quantity,
+        "currency": tenant_setting("STORE_CURRENCY") or "INR",
+        "status": order.status,
+        "payment_page_url": tenant_setting("RAZORPAY_PAYMENT_PAGE_URL") or "",
+    }
+
+
 @router.post("/{order_id}/payment/verify")
 def verify_payment(order_id: str, payload: PaymentVerificationPayload,
                    db: Session = Depends(get_db)) -> dict:

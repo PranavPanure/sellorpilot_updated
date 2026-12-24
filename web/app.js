@@ -344,6 +344,10 @@ async function loadPaymentsStatus() {
       pill.className = 'status-pill past_due';
       pill.textContent = 'Webhook secret missing';
       $('#payments-hint').textContent = 'Add the webhook secret - without it a payment cannot be verified.';
+    } else if (set.razorpay_payment_page_url) {
+      pill.className = 'status-pill past_due';
+      pill.textContent = 'Manual confirmation';
+      $('#payments-hint').textContent = 'Customers get your hosted page. You confirm each payment yourself - add the keys above to automate it.';
     } else {
       pill.className = 'status-pill cancelled';
       pill.textContent = 'Not connected';
@@ -895,7 +899,7 @@ function bind() {
     event.preventDefault();
     const form = event.currentTarget;
     const values = {};
-    for (const field of ['razorpay_key_id', 'razorpay_key_secret', 'razorpay_webhook_secret']) {
+    for (const field of ['razorpay_key_id', 'razorpay_key_secret', 'razorpay_webhook_secret', 'razorpay_payment_page_url']) {
       const value = form.elements[field].value.trim();
       if (value) values[field] = value;
     }

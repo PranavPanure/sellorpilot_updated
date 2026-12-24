@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Complete your payment — SellerPilot AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<!--
+  The customer's order payment page, linked from the chat when a merchant has a
+  hosted Razorpay page but no API keys.
+
+  Unlike /pay.html this page loads no Razorpay script: the button is an ordinary
+  link to the merchant's own hosted page, so the strict content security policy
+  applies here and this path is deliberately absent from PAYMENT_PAGE_PATHS.
+-->
+<body class="pay-page">
+  <main class="pay-shell">
+    <section class="pay-card">
+      <p class="eyebrow">COMPLETE YOUR PAYMENT</p>
+      <h1 id="pay-heading">Loading your order…</h1>
+      <p class="pay-lede" id="pay-summary"></p>
+      <div class="razorpay-button-host">
+        <a class="button button-dark" id="pay-button" hidden rel="noopener noreferrer" target="_blank">Pay with Razorpay</a>
+      </div>
+      <p class="pay-note" id="pay-note" hidden>
+        Please quote your order ID <strong id="pay-note-order"></strong> in the
+        payment note. Your order is confirmed once our team matches the payment
+        to it, so it may take a short while to show as paid.
+      </p>
+    </section>
+    <p class="pay-foot">
+      Payment is taken by Razorpay on their own page. Your card and UPI details
+      are never sent to, or stored by, SellerPilot.
+    </p>
+  </main>
+<script src="/pay-order.js"></script>
+</body>
+</html>

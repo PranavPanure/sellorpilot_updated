@@ -104,6 +104,12 @@ class Settings(BaseSettings):
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
     RAZORPAY_WEBHOOK_SECRET: str = ""
+    # A merchant's own hosted Razorpay page (razorpay.me/@handle, or a Payment
+    # Page). Used only when the API keys above are absent: the customer is sent
+    # a page carrying their order summary and a button onto this URL. Razorpay
+    # cannot report which order such a payment belongs to, so the order stays
+    # "awaiting_payment" until a person confirms it.
+    RAZORPAY_PAYMENT_PAGE_URL: str = ""
     SHIPROCKET_EMAIL: str = ""
     SHIPROCKET_PASSWORD: str = ""
     SHIPROCKET_PICKUP_LOCATION: str = ""

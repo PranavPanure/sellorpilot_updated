@@ -16,6 +16,7 @@ TENANT_SETTING_KEYS = {
     "store_name", "store_description", "store_currency", "store_locale", "store_checkout_url",
     "brand_voice_captions", "meta_access_token", "meta_whatsapp_phone_number_id", "meta_instagram_page_id",
     "meta_graph_api_version", "razorpay_key_id", "razorpay_key_secret", "razorpay_webhook_secret",
+    "razorpay_payment_page_url",
     "shiprocket_email", "shiprocket_password", "shiprocket_pickup_location", "smtp_host", "smtp_port",
     "smtp_username", "smtp_password", "smtp_from_email", "seller_alert_email", "seller_whatsapp_number",
     "whatsapp_approved_template", "whatsapp_template_language",

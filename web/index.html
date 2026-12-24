@@ -126,6 +126,10 @@
                 <input name="razorpay_webhook_secret" type="password" placeholder="The secret you set on the webhook" autocomplete="new-password">
                 <small>Required: without it a payment cannot be verified, so no order is ever marked paid.</small>
               </label>
+              <label>Hosted payment page (optional)
+                <input name="razorpay_payment_page_url" type="url" placeholder="https://razorpay.me/@yourhandle" autocomplete="off" spellcheck="false">
+                <small>Used only while the keys above are blank. Customers get a page with your order summary and a button onto this link. Razorpay cannot say which order such a payment settles, so you confirm those orders yourself.</small>
+              </label>
               <div class="payments-actions">
                 <button class="button button-dark" type="submit">Save payment keys</button>
                 <span id="payments-hint" class="payments-hint"></span>
@@ -134,7 +138,7 @@
             <div class="payments-webhook">
               <b>Add this webhook in Razorpay</b>
               <p>Dashboard &rarr; Settings &rarr; Webhooks &rarr; Add New Webhook. Subscribe to <code>payment_link.paid</code>, <code>payment.captured</code> and <code>payment.failed</code>.</p>
-              <div class="payments-url"><code id="payments-webhook-url">/orders/webhook/razorpay</code><button id="copy-webhook-url" class="button button-outline button-small" type="button">Copy</button></div>
+              <div class="payments-url"><code id="payments-webhook-url">/webhooks/razorpay</code><button id="copy-webhook-url" class="button button-outline button-small" type="button">Copy</button></div>
               <p class="payments-note">Razorpay has to reach this address from the internet. A localhost address will not receive anything, so use your deployed domain or a tunnel while testing.</p>
             </div>
           </section>

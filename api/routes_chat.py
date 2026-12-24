@@ -18,6 +18,7 @@ import json
 import re
 from secrets import token_hex
 from typing import Any, Optional
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
@@ -462,11 +463,31 @@ def process_incoming_message(msg: IncomingMessage, request: Request, db: Session
                 else:
                     order_obj.status = "awaiting_payment"
                     db.flush()
-                    resp_text = (
-                        f"I have reserved {order_obj.quantity} x {order_obj.product_name} for you (Order ID: {order_obj.order_id})! 🛍️\n\n"
-                        f"Our team will confirm your order and assist with payment details directly.\n\n"
-                        f"This reservation will be held for {ttl} minutes."
-                    )
+                    # No API keys, but the merchant may still have a hosted Razorpay
+                    # page. Send the customer their order summary with a button onto
+                    # it rather than the bare "our team will be in touch": they can
+                    # pay immediately. Razorpay cannot tell us which order such a
+                    # payment settles, so the order stays awaiting_payment and the
+                    # escalation below still puts it in front of a person.
+                    pay_page = tenant_setting("RAZORPAY_PAYMENT_PAGE_URL")
+                    if pay_page:
+                        base = (tenant_setting("API_BASE_URL") or settings.API_BASE_URL).rstrip("/")
+                        pay_link = (
+                            f"{base}/pay-order.html"
+                            f"?order={quote(order_obj.order_id)}&tenant={quote(current_tenant_id.get())}"
+                        )
+                        resp_text = (
+                            f"I have reserved {order_obj.quantity} x {order_obj.product_name} for you (Order ID: {order_obj.order_id})! 🛍️\n\n"
+                            f"You can pay here: {pay_link}\n\n"
+                            f"Please quote {order_obj.order_id} in the payment note - our team confirms the order once the payment is matched to it. "
+                            f"This reservation will be held for {ttl} minutes."
+                        )
+                    else:
+                        resp_text = (
+                            f"I have reserved {order_obj.quantity} x {order_obj.product_name} for you (Order ID: {order_obj.order_id})! 🛍️\n\n"
+                            f"Our team will confirm your order and assist with payment details directly.\n\n"
+                            f"This reservation will be held for {ttl} minutes."
+                        )
 
                 updated_state["pending_question"] = "awaiting_payment"
                 updated_state["checkout_step"] = "awaiting_payment"
