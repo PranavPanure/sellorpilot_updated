@@ -43,6 +43,27 @@ The repository is developed concurrently by two team members with strict ownersh
 ---
 
 ## 4. Git & Branching Rules
+
+**Canonical repository — the single source of truth:**
+`https://github.com/PranavPanure/sellorpilot_updated` (default branch `main`)
+
+Always start from a `git clone` of that URL. **Never** run `git init` inside a
+downloaded or copied folder and push that as the project: a re-initialised
+repository shares no common ancestor with `main`, so Git sees two unrelated
+histories and the two sides can only be reconciled by hand afterwards.
+
+If you already have a working folder with no `origin`, attach it to the
+canonical repository instead of re-initialising:
+
+```bash
+git remote add origin https://github.com/PranavPanure/sellorpilot_updated.git
+git fetch origin
+git switch -c feat/<your-feature> origin/main   # your edits are preserved
+```
+
+0. **Everyone pushes to this one repository.** Collaborators have write access
+   and push feature branches here directly — there is no second copy to keep
+   in sync and no need to re-publish the project under another account.
 1. **Never commit directly to `main`**: All work happens on feature branches.
    - Part A branches: `feat/a-<feature-name>`
    - Part B branches: `feat/b-<feature-name>`
