@@ -10,6 +10,7 @@ import db.agent_models  # noqa: F401
 import db.billing_models  # noqa: F401
 import db.conversation_models  # noqa: F401
 import db.inventory_models  # noqa: F401
+import db.payout_models  # noqa: F401
 import db.security_models  # noqa: F401
 import db.tenant_models  # noqa: F401
 

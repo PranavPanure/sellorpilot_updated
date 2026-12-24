@@ -772,3 +772,39 @@ button.service-pill:disabled{cursor:progress;opacity:.7}
   .catalog-filters>*{flex:0 0 auto}
   .catalog-count{text-align:right}
 }
+
+/* Marketplace payouts */
+.payout-upload{display:grid;grid-template-columns:1fr auto;gap:8px 20px;align-items:center;padding:18px 20px;background:#fff;border:1px solid #e1e3dc}
+.payout-upload p{margin:4px 0 0;color:#666860;font-size:var(--ws-small);line-height:1.5}
+.payout-upload-result{grid-column:1/-1;overflow-wrap:anywhere}
+.payout-upload-result .payout-error{color:#a8403a}
+.payout-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin:12px 0}
+.payout-totals .metric-card>b{font-size:24px;overflow-wrap:anywhere}
+.payout-notice{padding:12px 16px;margin-bottom:12px;background:#fbf4e4;border:1px solid #e6d5a8;font-size:var(--ws-small)}
+.payout-tabs{display:flex;gap:8px;border-bottom:1px solid #e2e4dd;margin-bottom:10px}
+.payout-tab{border:0;border-bottom:2px solid transparent;background:none;padding:10px 12px;min-height:44px;color:#666860;font:600 var(--ws-small) var(--sans);cursor:pointer}.payout-tab.active{border-color:#283b31;color:#24372d}
+.payout-list{display:grid;gap:8px}
+.payout-row{display:flex;justify-content:space-between;gap:20px;padding:16px 20px;background:#fff;border:1px solid #e1e3dc}
+.payout-copy{min-width:0;overflow-wrap:anywhere}
+.payout-copy h3{margin:0 0 4px;font:700 var(--ws-strong) var(--display)}
+.payout-copy p{margin:0 0 4px;color:#666860;font-size:var(--ws-small);line-height:1.5}
+.payout-copy summary,.payout-settings>summary{cursor:pointer;font-size:var(--ws-small);padding:6px 0}
+.payout-copy ul{margin:4px 0 8px;padding-left:18px;font-size:var(--ws-small);line-height:1.6}
+.payout-actions,.payout-digest-actions{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:6px}
+.payout-amount{flex:none;text-align:right}
+.payout-amount b{display:block;font:700 20px var(--display)}
+.payout-amount small{display:block;color:#666860;font-size:var(--ws-micro)}
+.payout-deadline{display:inline-block;margin-top:8px;padding:3px 8px;background:#eef0e6;font-size:var(--ws-micro)}
+.payout-deadline.urgent{background:#a8403a;color:#fff}
+.payout-settings{margin-top:20px;padding:12px 20px;background:#fff;border:1px solid #e1e3dc}
+.payout-rules{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin-top:8px}
+.payout-rules label{display:grid;gap:6px;font-size:var(--ws-small)}
+.payout-rules input{height:41px;padding:0 12px;border:1px solid #c7c8c1;background:#fff;font-size:var(--ws-body)}
+.payout-digest{margin-top:16px;font-size:var(--ws-small)}
+.payout-digest p{overflow-wrap:anywhere}
+.payout-clear{margin-top:20px;color:#a8403a}
+@media(max-width:640px){
+  .payout-upload{grid-template-columns:1fr}
+  .payout-row{flex-direction:column;gap:10px}
+  .payout-amount{text-align:left}
+}

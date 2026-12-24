@@ -118,6 +118,26 @@ Key areas to explore in the workspace:
 - **🛡️ DPDP Privacy & Audit (`/privacy`):** Review the dynamic Section 5 multilingual consent notices, test 1-click customer data export/erasure, and inspect the tamper-evident audit log.
 
 
+## Meesho payout checker
+
+The **Payouts** screen reads the orders, payments and returns files a seller downloads from the Meesho Supplier Panel (`.xlsx` or `.csv`) and lists what looks wrong, with the file and row behind each item.
+
+- **Likely owed:** overdue payouts, repeated return charges, and settlements lower than their own listed charges.
+- **Worth checking:** RTO charges, shipping above a SKU's usual cost, and returns never delivered back. These can be correct, so they are not added to the amount owed.
+- **Returns to inspect:** a countdown to the claim deadline. The 7-day default is editable; check Meesho's current policy.
+- **Daily digest:** a Hinglish Telegram summary around 9 am India time. The seller links their own chat with a one-time code, because customers use the same bot.
+
+All amounts are whole paise calculated in code; no language model is involved. Buyer details and the uploaded files are not stored. SellerPilot never files a claim or logs in to Meesho.
+
+**Not yet verified on real files.** Column names follow public descriptions of Meesho's exports. If a real file is refused or gives a column warning, update the aliases in `agents/payouts/parser.py`.
+
+```powershell
+python scripts/payout_sample.py      # made-up reports to upload, in payout-samples/
+python scripts/evaluate_payouts.py   # score the checks against planted mistakes
+```
+
+See [docs/PAYOUT_EVAL.md](docs/PAYOUT_EVAL.md) for the results and what they do not prove.
+
 ## Tenant configuration
 
 - Merchant profile, currency, checkout URL, provider credentials and brand voice samples are stored per tenant through `/tenant/settings` and encrypted with `TENANT_ENCRYPTION_KEY`.

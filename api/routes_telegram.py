@@ -27,6 +27,7 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from agents.payouts.digest import LINK_COMMAND, link_chat
 from api.routes_chat import process_incoming_message
 from api.telegram_menu import (
     BOT_COMMANDS,
@@ -613,6 +614,18 @@ def process_telegram_update(
         return {"ok": True, "ignored": "empty_text"}
 
     channel = _get_telegram_channel()
+
+    # The seller linking their own chat for payout digests. Handled before anything is
+    # stored, so the one-time code never lands in a customer conversation.
+    if text.split(maxsplit=1)[0].split("@", 1)[0].lower() == LINK_COMMAND:
+        linked = link_chat(db, chat_id, text.partition(" ")[2].strip())
+        db.commit()
+        try:
+            channel.send_text(chat_id, "Linked. Your daily payout update will come here around 9 am."
+                              if linked else "That code is wrong or has expired. Get a new one from the Payouts page.")
+        except TelegramProviderError as exc:
+            logger.warning("Could not confirm the payout digest link: %s", exc)
+        return {"ok": True, "seller_link": linked}
 
     # 8. Handle /start with deep-link payloads (t.me/<bot>?start=<product_id>)
     if text.startswith("/start"):

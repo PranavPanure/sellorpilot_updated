@@ -5,7 +5,7 @@ state.tenantId = localStorage.getItem('sellerpilot-tenant-id') || 'default';
 state.authMode = 'login'; state.seller = null;
 // Panels that need a signed-in seller. The sign-in form lives in the overview
 // panel, so a session that expires on any of these returns there to show it.
-const SELLER_ONLY_PANELS = ['inbox', 'analytics', 'stock', 'social', 'orders', 'billing'];
+const SELLER_ONLY_PANELS = ['inbox', 'analytics', 'stock', 'social', 'orders', 'payouts', 'billing'];
 $('#tenant-id').value = state.tenantId === 'default' ? '' : state.tenantId;
 const currency = value => new Intl.NumberFormat(state.locale, { style: 'currency', currency: state.currency, maximumFractionDigits: 2 }).format(Number(value || 0));
 // Quantities were printed raw, so a five-figure stock read as "99999" beside
@@ -134,11 +134,12 @@ function setPanel(name) {
   state.activePanel = name;
   $$('.workspace-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== `panel-${name}`));
   $$('.workspace-nav').forEach(button => button.classList.toggle('active', button.dataset.panel === name));
-  $('#workspace-page-name').textContent = ({ overview:'Overview', analytics:'Analytics', inbox:'Conversations', stock:'Catalog & stock', social:'Content studio', orders:'Orders & shipping', billing:'Plans & billing' })[name] || 'Overview';
+  $('#workspace-page-name').textContent = ({ overview:'Overview', analytics:'Analytics', inbox:'Conversations', stock:'Catalog & stock', social:'Content studio', orders:'Orders & shipping', payouts:'Payouts', billing:'Plans & billing' })[name] || 'Overview';
   if (name === 'inbox') loadThreads();
   if (name === 'stock') loadStock();
   if (name === 'social') { loadProducts(); loadCaptionDrafts(); }
   if (name === 'orders') loadOrders();
+  if (name === 'payouts') loadPayouts();
   if (name === 'overview') loadOverview();
   if (name === 'billing') loadBilling();
   if (name === 'analytics') loadAnalyticsDashboard();
@@ -361,6 +362,152 @@ async function loadStock(offset = 0) {
     $('#caption-product').innerHTML = rows.length > 0 ? rows.map(row => `<option value="${escapeHtml(row.product_id || row.id)}">${escapeHtml(row.name)}</option>`).join('') : '<option value="">Your catalog is empty. Add a product first.</option>';
   } catch (error) { $('#stock-table').innerHTML = `<p class="empty-state">${escapeHtml(error.message)}</p>`; }
 }
+/* Marketplace payouts. The server computes every figure; this only shows them. */
+const payoutKinds = {
+  missing_payout: ['Payout missing', 'Delivered, but no payment found in the files you uploaded.'],
+  duplicate_return_charge: ['Return charged more than once', 'More return charges than items on this order.'],
+  short_settlement: ['Paid less than the charges explain', 'The settlement is lower than the sale minus the listed charges.'],
+  rto_charged: ['Return charge on an undelivered order', 'Check whether a charge applies when the courier returns an undelivered order.'],
+  unusual_shipping: ['Shipping higher than usual', 'Higher than this SKU normally costs. A wrong weight slab is one possible cause.'],
+  return_not_received: ['Return not received', 'The sale was reversed, but the return is not marked delivered to you.'],
+  claim_window: ['Inspect this return', 'If the item is damaged, wrong or missing, claim before the deadline.']
+};
+const payoutStatus = { claimed: 'Claim filed', rejected: 'Claim rejected', dismissed: 'Not an issue', credited: 'Credited', resolved: 'No longer flagged', expired: 'Deadline passed' };
+const paise = value => currency(Number(value || 0) / 100);
+const payoutState = { view: 'active', offset: 0 };
+
+function payoutEvidence(row) {
+  const e = row.evidence || {};
+  const facts = [];
+  if (e.order_date) facts.push(`Ordered ${e.order_date}; payout expected by ${e.expected_by}. Your payment files run to ${e.payments_seen_until}.`);
+  if (e.estimate) facts.push(row.amount_paise ? 'The amount is the order price before charges, so the real payout will be lower.' : 'The order price was not in your files, so no amount is shown.');
+  if (e.quantity && e.charges_paise) facts.push(`Charges: ${e.charges_paise.map(paise).join(', ')} for ${e.quantity} item(s).`);
+  if (e.return_created_on) facts.push(`Return created ${e.return_created_on}; last status: ${String(e.return_status).replaceAll('_', ' ').toLowerCase()}.`);
+  if (e.received_on) facts.push(`Return received ${e.received_on}. Keep the unboxing video, packaging and courier label.`);
+  if (e.already_credited_paise) facts.push(`${paise(e.already_credited_paise)} was already credited and has been taken off.`);
+  for (const item of e.rows || []) {
+    let detail = `${item.file || 'Payment file'}, row ${item.row}, paid ${item.paid_on}`;
+    if (item.expected_paise !== undefined) detail += `: charges add up to ${paise(item.expected_paise)}, paid ${paise(item.settled_paise)}`;
+    if (item.usual_paise !== undefined) detail += `: ${item.line === 'shipping' ? 'shipping' : 'return shipping'} ${paise(item.charged_paise)}, usually ${paise(item.usual_paise)}`;
+    facts.push(detail);
+  }
+  return facts.map(fact => `<li>${escapeHtml(fact)}</li>`).join('');
+}
+function payoutDeadline(row) {
+  if (row.days_left === null || payoutState.view !== 'active' || row.status === 'claimed') return '';
+  const text = row.days_left <= 0 ? 'Last day today' : row.days_left === 1 ? '1 day left' : `${row.days_left} days left`;
+  return `<span class="payout-deadline ${row.days_left <= 1 ? 'urgent' : ''}">${text}</span>`;
+}
+function payoutActions(row) {
+  const button = (status, label) => `<button type="button" class="text-button" data-payout-status="${status}">${label}</button>`;
+  if (row.status === 'open') return button('claimed', 'Mark claim filed') + button('dismissed', 'Not an issue');
+  if (row.status === 'claimed') return button('rejected', 'Claim rejected') + button('open', 'Undo');
+  if (row.status === 'rejected' || row.status === 'dismissed') return button('open', 'Reopen');
+  return '';
+}
+function payoutRow(row) {
+  const [title, reason] = payoutKinds[row.kind] || [row.kind, ''];
+  const label = row.strength === 'strong' ? 'Likely owed' : row.strength === 'check' ? 'Worth checking' : 'Item value';
+  const amount = row.status === 'credited' ? row.credited_paise : row.amount_paise;
+  return `<article class="payout-row" data-payout-id="${Number(row.id)}"><div class="payout-copy"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(row.sku || row.product_name || 'Unknown product')} · ${escapeHtml(row.sub_order_no)}</p><p>${escapeHtml(reason)}</p><details><summary>See the proof</summary><ul>${payoutEvidence(row)}</ul></details><div class="payout-actions">${payoutActions(row)}</div></div><div class="payout-amount"><b>${amount ? paise(amount) : '—'}</b><small>${escapeHtml(payoutStatus[row.status] || label)}</small>${payoutDeadline(row)}</div></article>`;
+}
+async function loadPayoutList(offset = 0) {
+  const view = payoutState.view;
+  const rows = await api(`/payouts/findings?view=${view}&limit=50&offset=${offset}`);
+  if (view !== payoutState.view) return; // the seller switched tabs while this loaded
+  payoutState.offset = offset;
+  const html = rows.map(payoutRow).join('');
+  const list = $('#payout-list');
+  if (offset) list.insertAdjacentHTML('beforeend', html);
+  else list.innerHTML = html || `<p class="empty-state">${view === 'active' ? 'Nothing needs your attention in the files uploaded so far.' : 'Nothing closed yet.'}</p>`;
+  $('#payout-more').classList.toggle('hidden', rows.length < 50);
+}
+function showPayoutSummary(data) {
+  const card = (label, value, note) => `<article class="metric-card"><span>${label}</span><b>${value}</b><small>${note}</small></article>`;
+  $('#payout-totals').innerHTML =
+    card('LIKELY OWED', paise(data.likely_owed_paise), `${count(data.likely_owed_count)} item(s) your own files contradict`)
+    + card('WORTH CHECKING', paise(data.to_check_paise), `${count(data.to_check_count)} unusual item(s), may be correct`)
+    + card('RETURNS TO INSPECT', count(data.claim_windows), `${count(data.closing_soon)} close today or tomorrow`)
+    + card('RECOVERED', paise(data.recovered_paise), 'Filed claims later credited in your files');
+  const notice = $('#payout-notice');
+  notice.hidden = !data.uncheckable_orders;
+  if (data.uncheckable_orders) notice.textContent = `${count(data.uncheckable_orders)} delivered order(s) can't be checked yet. Upload payment files covering ${data.missing_months.join(', ')}.`;
+  const rules = $('#payout-rules');
+  if (!rules.contains(document.activeElement)) for (const [name, value] of Object.entries(data.rules)) rules.elements[name].value = value;
+  const { linked, bot_connected: bot } = data.digest;
+  $('#payout-digest-status').textContent = linked ? 'On. Sent around 9 am India time when something needs attention.' : bot ? 'Off. Link your own Telegram chat to turn it on.' : 'Connect your Telegram bot first.';
+  $('#payout-digest-link').hidden = linked || !bot;
+  $('#payout-digest-send').hidden = $('#payout-digest-unlink').hidden = !linked;
+}
+async function loadPayouts() {
+  try {
+    const data = await api('/payouts/summary');
+    showPayoutSummary(data);
+    if (!data.orders) {
+      $('#payout-list').innerHTML = '<p class="empty-state">No reports yet. Upload your orders, payments and returns files to start.</p>';
+      $('#payout-more').classList.add('hidden');
+      return;
+    }
+    await loadPayoutList();
+  } catch (error) { $('#payout-list').innerHTML = `<p class="empty-state">${escapeHtml(error.message)}</p>`; }
+}
+async function uploadPayoutFiles(input) {
+  const output = $('#payout-upload-result');
+  const files = [...input.files];
+  input.disabled = true;
+  output.innerHTML = '';
+  for (const file of files) {
+    const line = document.createElement('p');
+    line.textContent = `Checking ${file.name}…`;
+    output.append(line);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const result = await api('/payouts/uploads', { method: 'POST', body });
+      line.textContent = [`${file.name}: ${result.report_type} report, ${count(result.rows_read)} rows read${result.report_type === 'returns' ? '' : `, ${count(result.rows_new)} new`}.`, ...result.warnings].join(' ');
+    } catch (error) { line.className = 'payout-error'; line.textContent = `${file.name}: ${error.message}`; }
+  }
+  input.value = '';
+  input.disabled = false;
+  await loadPayouts();
+}
+function bindPayouts() {
+  const run = async (action, done) => { try { const result = await action(); if (done) toast(typeof done === 'function' ? done(result) : done); await loadPayouts(); } catch (error) { toast(error.message); } };
+  $('#refresh-payouts').addEventListener('click', loadPayouts);
+  $('#payout-files').addEventListener('change', event => { if (event.target.files.length) uploadPayoutFiles(event.target); });
+  $('#payout-more').addEventListener('click', () => loadPayoutList(payoutState.offset + 50).catch(error => toast(error.message)));
+  $$('[data-payout-view]').forEach(tab => tab.addEventListener('click', () => {
+    payoutState.view = tab.dataset.payoutView;
+    $$('[data-payout-view]').forEach(item => { item.classList.toggle('active', item === tab); item.setAttribute('aria-pressed', String(item === tab)); });
+    loadPayouts();
+  }));
+  $('#payout-list').addEventListener('click', event => {
+    const button = event.target.closest('[data-payout-status]');
+    if (!button) return;
+    button.disabled = true;
+    const id = button.closest('[data-payout-id]').dataset.payoutId;
+    run(() => api(`/payouts/findings/${id}`, { method: 'PATCH', body: JSON.stringify({ status: button.dataset.payoutStatus }) }), 'Updated.').finally(() => { button.disabled = false; });
+  });
+  $('#payout-rules').addEventListener('submit', event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    form.querySelector('button').focus();
+    run(() => api('/payouts/rules', { method: 'PUT', body: JSON.stringify({ claim_window_days: Number(form.elements.claim_window_days.value), payout_wait_days: Number(form.elements.payout_wait_days.value) }) }), 'Settings saved.');
+  });
+  $('#payout-digest-link').addEventListener('click', async () => {
+    try {
+      const data = await api('/payouts/digest/link', { method: 'POST' });
+      const bot = data.bot_username ? `@${data.bot_username.replace(/^@/, '')}` : 'your store bot';
+      $('#payout-digest-status').textContent = `Send this message to ${bot} within ${data.expires_in_minutes} minutes: ${data.message}`;
+    } catch (error) { toast(error.message); }
+  });
+  $('#payout-digest-send').addEventListener('click', () => run(() => api('/payouts/digest/send', { method: 'POST' }), result => result.sent ? 'Digest sent.' : 'Nothing to report, so nothing was sent.'));
+  $('#payout-digest-unlink').addEventListener('click', () => run(() => api('/payouts/digest/link', { method: 'DELETE' }), 'Telegram unlinked.'));
+  $('#payout-clear').addEventListener('click', () => {
+    if (confirm('Delete all uploaded payout data and claim history? This cannot be undone.')) run(() => api('/payouts/data', { method: 'DELETE' }), 'Payout data deleted.');
+  });
+}
+
 async function loadOrders(offset = 0) {
   try {
     state.offsets.orders = offset;
@@ -960,6 +1107,7 @@ function bind() {
   $$('.auth-tab').forEach(tab => tab.addEventListener('click',() => setAuthMode(tab.dataset.authMode)));
   $('#logout-button').addEventListener('click',async () => { try { await api('/auth/logout',{method:'POST'}); } catch {} state.sellerConnected=false; state.seller=null; toast('You have signed out.'); await loadOverview(); });
   $('#onboarding-test-llm').addEventListener('click',event => checkLLM(event.currentTarget));
+  bindPayouts();
   $('#stock-search')?.addEventListener('input', applyCatalogFilter);
   $('#stock-category')?.addEventListener('change', applyCatalogFilter);
   $('#payments-form')?.addEventListener('submit', async event => {

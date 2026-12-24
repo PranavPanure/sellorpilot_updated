@@ -38,6 +38,13 @@ _TEST_DB.unlink(missing_ok=True)  # start each session from an empty schema
 settings.DATABASE_URL = f"sqlite:///{_TEST_DB.as_posix()}"
 
 
+@pytest.fixture(scope="session", autouse=True)
+def database_schema():
+    """Create the schema up front, so a test file passes alone and not only after another."""
+    from db.base import init_db
+    init_db()
+
+
 @pytest.fixture(autouse=True)
 def clean_monthly_usage_limits():
     """Ensure monthly conversation usage limits do not leak across test runs in local DB."""

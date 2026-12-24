@@ -38,6 +38,7 @@ from api.routes_auth import router as auth_router
 from api.routes_tenants import router as tenant_router
 from api.routes_privacy import router as privacy_router
 from api.routes_analytics import router as analytics_router
+from api.routes_payouts import router as payouts_router
 from api.middleware import RequestSecurityMiddleware, TenantContextMiddleware
 from api.routes_orders import order_expiry_scheduler
 from core.rate_limit import limiter
@@ -235,6 +236,7 @@ app.include_router(auth_router)
 app.include_router(tenant_router)
 app.include_router(privacy_router)
 app.include_router(analytics_router)
+app.include_router(payouts_router)
 app.include_router(orders_router)
 app.include_router(payment_webhook_router)
 app.include_router(meta_webhook_router)

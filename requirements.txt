@@ -87,3 +87,6 @@ httpx2==2.18.0
 pyasn1==0.6.5
 pyasn1-modules==0.4.2
 truststore==0.10.5
+# Reads marketplace payout workbooks (agents/payouts/parser.py).
+et_xmlfile==2.0.0
+openpyxl==3.1.5

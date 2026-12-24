@@ -143,6 +143,13 @@ async def agent_scheduler(app) -> None:
 def _run_tenant_sweep(app, tenant_id: str, poll_instagram: bool, retention_days: int = 0) -> None:
     with SessionLocal() as db, activate_tenant(db, tenant_id):
         _sweep_and_dispatch_inventory(app)
+        try:
+            from agents.payouts.digest import send_due_digest
+            send_due_digest(db)
+        except Exception:
+            # A digest problem must not stop stock alerts or the retention sweep.
+            db.rollback()
+            logger.exception("Payout digest failed for tenant %s.", tenant_id)
         if retention_days > 0:
             from api.routes_privacy import anonymize_expired_customer_data
             anonymize_expired_customer_data(db, retention_days)
